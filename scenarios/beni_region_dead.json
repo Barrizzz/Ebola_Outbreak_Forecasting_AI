@@ -1,0 +1,19 @@
+{
+  "name": "beni_region_dead",
+  "description": "As baseline, but the Beni region (the outbreak's epicentre) has no connection for the whole outbreak.",
+  "connectivity": {
+    "default": {
+      "internet": [0.3, 0.9],
+      "phone_signal": [0.4, 0.8]
+    },
+    "areas": {
+      "beni_region": ["Beni", "Kalunguta", "Mabalako", "Mutwanga", "Oicha"]
+    },
+    "overrides": {
+      "beni_region": "dead"
+    }
+  },
+  "events": [
+    {"type": "server_down", "label": "server_failure", "start": "2019-04-08", "days": 7}
+  ]
+}

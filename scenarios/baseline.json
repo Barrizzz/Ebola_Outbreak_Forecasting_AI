@@ -1,0 +1,28 @@
+{
+  "name": "baseline",
+  "description": "Every zone's connectivity drawn at random per seed; 4-day Beni conflict blackout (Sep 2018); 7-day central server failure in the April 2019 surge.",
+  "connectivity": {
+    "default": {
+      "internet": [0.3, 0.9],
+      "phone_signal": [0.4, 0.8]
+    },
+    "areas": {
+      "beni_region": ["Beni", "Kalunguta", "Mabalako", "Mutwanga", "Oicha"]
+    },
+    "overrides": {}
+  },
+  "events": [
+    {"type": "blackout", "label": "beni_conflict", "targets": ["beni_region"], "start": "2018-09-22", "days": 4},
+    {"type": "server_down", "label": "server_failure", "start": "2019-04-08", "days": 7}
+  ],
+  "network": {
+    "short_session_prob": 0.3,
+    "short_session_days": 3,
+    "hub_link_prob": 0.9,
+    "hub_lag_days": 1
+  },
+  "reporting_delay": {
+    "mean": 3.0,
+    "dispersion": 2.0
+  }
+}
