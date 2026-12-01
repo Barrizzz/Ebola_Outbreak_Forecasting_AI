@@ -180,3 +180,41 @@ def forecast_scores(results: pd.DataFrame) -> dict[str, float]:
         "infinite_log_score_rows": int(np.isinf(logs).sum()),
         "mae": mae(results["y_true"], results["y_pred"]),
     }
+
+
+def paired_differences(
+    table: pd.DataFrame, by: list[str], key: str, reference: str, value: str, pair: str = "seed"
+) -> pd.DataFrame:
+    # Compare every `key` (method, policy, ...) with `reference`, lined up on
+    # `pair` (the seed). Every option met the same outages on a given seed, so the
+    # seed-by-seed difference cancels "that seed was simply a bad network".
+    # Returns the mean difference (positive = larger than the reference), its 95%
+    # interval half-width, and whether the gap is bigger than that interval.
+    rows = []
+    for keys, group in table.groupby(by, sort=False):
+        lined = group.pivot_table(index=pair, columns=key, values=value)
+        if reference not in lined.columns:
+            continue
+        for other in lined.columns:
+            if other == reference:
+                continue
+            difference = (lined[other] - lined[reference]).dropna().to_numpy()
+            mean = float(difference.mean()) if difference.size else float("nan")
+            half = (
+                float(stats.t.ppf(0.975, difference.size - 1) * difference.std(ddof=1) / np.sqrt(difference.size))
+                if difference.size > 1
+                else float("nan")
+            )
+            rows.append(
+                {
+                    **dict(zip(by, keys if isinstance(keys, tuple) else (keys,))),
+                    key: other,
+                    "vs": reference,
+                    "metric": value,
+                    "seeds": int(difference.size),
+                    "difference": mean,
+                    "ci95": half,
+                    "beyond_noise": bool(abs(mean) > half) if half == half else False,
+                }
+            )
+    return pd.DataFrame(rows, columns=[*by, key, "vs", "metric", "seeds", "difference", "ci95", "beyond_noise"])

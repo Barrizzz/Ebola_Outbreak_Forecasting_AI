@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 
 from outbreak.config import default_data_path
+from outbreak.sim.outages import Spell
 
 # Named connection states a zone or area can be set to
 PRESETS = {
@@ -51,6 +52,7 @@ class Scenario:
     areas: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # named groups of zones
     overrides: tuple[tuple[str, LinkSpec], ...] = ()  # (zone, province or area, link), applied in order
     events: tuple[Event, ...] = ()
+    outage_spells: tuple[Spell, ...] = ()  # random short / medium / long cuts per zone
     delay_mean: float = 3.0  # mean clinic-to-zone reporting delay in days
     delay_dispersion: float = 2.0  # negative binomial size; variance = m + m^2 / size
     short_session_prob: float = 0.3  # chance an internet day is only a short session
@@ -73,6 +75,9 @@ class Scenario:
             if event.kind == "blackout" and not event.targets:
                 raise ValueError(f"Scenario {self.name!r}: a blackout needs targets")
             pd.Timestamp(event.start)  # raises on a bad date
+        for spell in self.outage_spells:
+            if spell.per_year < 0 or not 1 <= spell.min_days <= spell.max_days:
+                raise ValueError(f"Scenario {self.name!r}: outage spell {spell.label!r} needs per_year >= 0 and 1 <= min <= max days")
         if not (0.0 <= self.short_session_prob <= 1.0 and 0.0 <= self.hub_link_prob <= 1.0):
             raise ValueError("short_session_prob and hub_link_prob must be between 0 and 1")
         if self.short_session_days < 1 or self.hub_lag_days < 0:
@@ -138,6 +143,10 @@ def load_scenario(path: Path) -> Scenario:
                 label=event.get("label", event["type"]),
             )
             for event in raw.get("events", [])
+        ),
+        outage_spells=tuple(
+            Spell(label, float(spec["per_year"]), *(int(day) for day in _range(spec["days"])))
+            for label, spec in raw.get("outage_spells", {}).items()
         ),
         delay_mean=float(delay.get("mean", 3.0)),
         delay_dispersion=float(delay.get("dispersion", 2.0)),

@@ -1,0 +1,30 @@
+
+Training return per day (higher is better), mean over runs, by tenth of training
+reward       A       B
+stage                 
+1      -12.913 -14.266
+2      -11.087 -12.395
+3       -9.686 -10.965
+4       -9.027 -10.336
+5       -7.702  -9.124
+6       -7.559  -8.800
+7       -7.207  -8.525
+8       -7.166  -8.394
+9       -6.728  -7.935
+10      -6.971  -8.280
+
+Mean data age while training (days)
+reward     A     B
+stage             
+1       9.17  9.18
+2       8.23  8.24
+3       7.78  7.71
+4       7.40  7.37
+5       7.29  7.39
+6       6.67  6.70
+7       6.42  6.60
+8       6.35  6.40
+9       6.35  6.34
+10      6.38  6.58
+
+Saved models to results\dqn\models

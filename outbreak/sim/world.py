@@ -26,16 +26,24 @@ import pandas as pd
 from outbreak.data.loader import load_cases, load_zone_provinces
 from outbreak.scenario import Scenario
 from outbreak.sim.delay import inject_delays
-from outbreak.sim.designs import DirectSync, IdealSync, RelayHub, SmsFallback, SyncDesign
+from outbreak.sim.designs import DirectSync, IdealSync, RelayHub, RelaySms, SmsFallback, SyncDesign
 from outbreak.sim.network import Node
-from outbreak.sim.outages import Schedule, always_connected, draw_schedule, with_blackout, with_server_failure
+from outbreak.sim.outages import (
+    Schedule,
+    always_connected,
+    draw_schedule,
+    with_blackout,
+    with_server_failure,
+    with_spells,
+)
 
 # The four topologies, and what each one means in plain words.
 TOPOLOGIES = {
     "ideal": "reference only: internet every day, no outages at all",
     "direct": "star, internet only: each zone sends straight to the office",
-    "relay": "tree: each zone sends to its province hub, the hub forwards to the office",
+    "relay": "tree, internet only: each zone sends to its province hub, the hub forwards to the office",
     "sms": "star, internet + SMS: full records on internet days, a short text otherwise",
+    "relay_sms": "tree, internet + SMS: full records through the hub, a short text straight to the office otherwise",
 }
 
 
@@ -62,6 +70,7 @@ class World:
     events: list[ResolvedEvent]
     internet: dict[str, float]  # per zone, chance of internet on a given day
     phone_only: dict[str, float]  # per zone, chance of phone signal but no internet
+    scenario: Scenario | None = None  # the scenario the run was built from
 
     @property
     def dates(self) -> pd.DatetimeIndex:
@@ -69,8 +78,9 @@ class World:
 
 
 # Build one run from a scenario, a topology name and a seed.
-# The seed is split into three independent streams, in this fixed order, so that
-# changing the topology cannot change a single random draw.
+# The seed is split into independent streams, in this fixed order, so that
+# changing the topology cannot change a single random draw. (Spawning a fourth
+# stream leaves the first three exactly as they were.)
 def prepare_run(scenario: Scenario, topology: str, seed: int) -> World:
     if topology not in TOPOLOGIES:
         raise ValueError(f"Unknown topology {topology!r}; expected one of {sorted(TOPOLOGIES)}")
@@ -84,10 +94,10 @@ def prepare_run(scenario: Scenario, topology: str, seed: int) -> World:
     truth = final.pivot(index="date", columns="zone", values="cases")
     dates = truth.index
 
-    link_seed, schedule_seed, delay_seed = np.random.SeedSequence(seed).spawn(3)
+    link_seed, schedule_seed, delay_seed, spell_seed = np.random.SeedSequence(seed).spawn(4)
     internet, phone_only = scenario.link_probs(zone_hubs, link_seed)
     events = resolve_events(scenario, zone_hubs)
-    schedule = build_schedule(scenario, topology, dates, internet, phone_only, zone_hubs, events, schedule_seed)
+    schedule = build_schedule(scenario, topology, dates, internet, phone_only, zone_hubs, events, schedule_seed, spell_seed)
 
     # Clinics report a few days late, so the zone itself does not have today's
     # cases today. This happens before any network problem.
@@ -105,6 +115,7 @@ def prepare_run(scenario: Scenario, topology: str, seed: int) -> World:
         events=events,
         internet=internet,
         phone_only=phone_only,
+        scenario=scenario,
     )
 
 
@@ -132,6 +143,7 @@ def build_schedule(
     zone_hubs: dict[str, str],
     events: list[ResolvedEvent],
     seed: np.random.SeedSequence,
+    spell_seed: np.random.SeedSequence | None = None,
 ) -> Schedule:
     schedule = draw_schedule(
         dates,
@@ -144,6 +156,9 @@ def build_schedule(
     )
     if topology == "ideal":
         return always_connected(schedule)
+    if scenario.outage_spells:
+        # Random outage spells of different lengths (short, medium, long cuts)
+        schedule = with_spells(schedule, scenario.outage_spells, spell_seed if spell_seed is not None else seed)
     for event in events:
         if event.zones is None:
             schedule = with_server_failure(schedule, event.start, event.days)
@@ -161,4 +176,6 @@ def make_topology(scenario: Scenario, topology: str, zone_hubs: dict[str, str]) 
         return DirectSync(scenario.short_session_days)
     if topology == "sms":
         return SmsFallback(scenario.short_session_days)
-    return RelayHub(zone_hubs, scenario.hub_lag_days)
+    if topology == "relay_sms":
+        return RelaySms(zone_hubs, scenario.hub_lag_days, scenario.short_session_days)
+    return RelayHub(zone_hubs, scenario.hub_lag_days, scenario.short_session_days)

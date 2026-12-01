@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from outbreak.scenario import Scenario
 
-DESIGNS = ("ideal", "direct", "relay", "sms")
+DESIGNS = ("ideal", "direct", "sms", "relay", "relay_sms")
 
 
 def default_data_path() -> Path:
@@ -27,11 +27,17 @@ class DesignConfig:
     design: str  # one of DESIGNS
     scenario: Scenario
     seed: int = 0
-    window_days: int = 28
     horizon_weeks: int = 4
+    forecaster: str = "ar"  # a method in outbreak.forecast.ar.METHODS
+    train_days: int = 112  # days of forecast origins each refit learns from
+    refit_every: int = 7  # refit the forecaster every this many days
 
     def __post_init__(self) -> None:
+        from outbreak.forecast.ar import METHODS
+
         if self.design not in DESIGNS:
             raise ValueError(f"Unknown design: {self.design!r}; expected one of {DESIGNS}")
-        if self.window_days < 1 or self.horizon_weeks < 1:
-            raise ValueError("window_days and horizon_weeks must be at least 1")
+        if self.forecaster not in METHODS:
+            raise ValueError(f"Unknown forecaster: {self.forecaster!r}; expected one of {sorted(METHODS)}")
+        if self.train_days < 1 or self.horizon_weeks < 1 or self.refit_every < 1:
+            raise ValueError("train_days, horizon_weeks and refit_every must be at least 1")

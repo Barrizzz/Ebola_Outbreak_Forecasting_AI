@@ -1,4 +1,6 @@
-# Compare the sync designs (RQ1): ideal reference, direct, relay hub and SMS fallback.
+# Compare the sync designs (RQ1): the ideal reference and the four setups
+# (direct = star internet only, sms = star + SMS, relay = tree internet only,
+# relay_sms = tree + SMS).
 # Every design runs under each scenario on the same seeds, so all designs face the
 # same network, and is forecast and scored on the same targets.
 #
@@ -27,7 +29,8 @@ from outbreak.experiment.compare import (
     week_scores,
     zero_baseline_scores,
 )
-from outbreak.metrics import ZERO_BASELINE
+from outbreak.forecast.ar import METHODS
+from outbreak.metrics import ZERO_BASELINE, paired_differences
 from outbreak.scenario import load_scenario
 
 HEADLINE = [
@@ -51,6 +54,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--seed", type=int, nargs="+", default=list(range(10)))
     parser.add_argument("--workers", type=int, default=os.cpu_count() or 1)
     parser.add_argument("--data", type=Path, help="outbreak CSV in the HDX health-zone layout; overrides the scenario's")
+    parser.add_argument("--forecaster", choices=sorted(METHODS), default="ar", help="forecasting method (default: the AR negative binomial)")
     parser.add_argument("--output-dir", type=Path, default=Path("results/designs"))
     args = parser.parse_args(argv)
 
@@ -64,7 +68,7 @@ def main(argv: list[str] | None = None) -> None:
         scenarios.append(scenario)
 
     configs = [
-        DesignConfig(design=design, scenario=scenario, seed=seed)
+        DesignConfig(design=design, scenario=scenario, seed=seed, forecaster=args.forecaster)
         for scenario, seed, design in product(scenarios, args.seed, args.designs)
     ]
     # Each worker returns only small tables, so the full per-row results never cross processes
@@ -84,8 +88,15 @@ def main(argv: list[str] | None = None) -> None:
     summary = summary.sort_values("scenario", kind="stable", key=lambda column: column.map({s.name: i for i, s in enumerate(scenarios)}))
     by_week = mean_with_ci(_rows(outputs, "weeks"), ["scenario", "design", "week"], ["mae", "wis"])
     events = mean_with_ci(_rows(outputs, "events"), ["scenario", "event", "design"], ["aoi_mean", "mae", "false_decline_rate"])
+    # Each setup against direct (star, internet only), lined up seed by seed
+    reference = "direct" if "direct" in args.designs else args.designs[0]
+    paired = pd.concat(
+        [paired_differences(per_run, ["scenario"], "design", reference, metric) for metric in HEADLINE],
+        ignore_index=True,
+    )
     tables = {
         "per_run": per_run,
+        "paired": paired,
         "summary": summary,
         "by_week": by_week,
         "events": events,
@@ -112,6 +123,10 @@ def main(argv: list[str] | None = None) -> None:
         if len(scenario_events):
             print("\nScheduled events (event days plus 14 days after, zones hit)")
             print(scenario_events[["event", "design", "aoi_mean", "mae", "false_decline_rate"]].round(3).to_string(index=False))
+        here = paired[(paired["scenario"] == scenario.name) & paired["metric"].isin(["aoi_mean", "wis", "detection_delay_mean"])]
+        if len(here):
+            print(f"\nEach setup minus {reference}, paired by seed (beyond_noise = gap larger than its 95% interval)")
+            print(here[["design", "metric", "difference", "ci95", "beyond_noise"]].round(3).to_string(index=False))
     print(f"\nSaved to {args.output_dir}")
 
 

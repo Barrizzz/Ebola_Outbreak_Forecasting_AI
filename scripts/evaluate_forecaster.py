@@ -1,6 +1,7 @@
 # What this file is for -------------------------------------------------------
 # Train and test the negative binomial forecaster under every network topology,
-# and print which one lets us forecast best. This is the RQ2 experiment.
+# and print which one lets us forecast best. A supporting experiment for RQ1
+# (RQ2 is scripts/evaluate_corrections.py).
 #
 # Run it like this:
 #

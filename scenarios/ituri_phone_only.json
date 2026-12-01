@@ -1,6 +1,6 @@
 {
   "name": "ituri_phone_only",
-  "description": "As baseline, but every zone in Ituri province has phone signal and no internet for the whole outbreak.",
+  "description": "As baseline, but every zone in Ituri province has phone signal and no internet for the whole outbreak. Random short (1-2 d), medium (3-7 d) and long (14-30 d) outage spells per zone.",
   "connectivity": {
     "default": {
       "internet": [0.3, 0.9],
@@ -13,8 +13,33 @@
       "Ituri": "phone_only"
     }
   },
+  "outage_spells": {
+    "short": {
+      "per_year": 6,
+      "days": [1, 2]
+    },
+    "medium": {
+      "per_year": 3,
+      "days": [3, 7]
+    },
+    "long": {
+      "per_year": 1,
+      "days": [14, 30]
+    }
+  },
   "events": [
-    {"type": "blackout", "label": "beni_conflict", "targets": ["beni_region"], "start": "2018-09-22", "days": 4},
-    {"type": "server_down", "label": "server_failure", "start": "2019-04-08", "days": 7}
+    {
+      "type": "blackout",
+      "label": "beni_conflict",
+      "targets": ["beni_region"],
+      "start": "2018-09-22",
+      "days": 4
+    },
+    {
+      "type": "server_down",
+      "label": "server_failure",
+      "start": "2019-04-08",
+      "days": 7
+    }
   ]
 }

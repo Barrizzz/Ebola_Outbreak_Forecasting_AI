@@ -73,6 +73,81 @@ def with_server_failure(schedule: Schedule, start: pd.Timestamp, days: int) -> S
     return replace(schedule, server_up=server_up)
 
 
+@dataclass(frozen=True)
+class Spell:
+    # One kind of random outage: on average `per_year` cuts start in each zone
+    # per year, each lasting between min_days and max_days (inclusive)
+    label: str
+    per_year: float
+    min_days: int
+    max_days: int
+
+
+def with_spells(schedule: Schedule, spells: Iterable[Spell], seed: int | np.random.SeedSequence) -> Schedule:
+    # Cut random outage spells into each zone's schedule: during a spell the zone
+    # has no connection at all. Spells of each kind start independently per zone
+    # and day, so short, medium and long cuts can overlap.
+    rng = np.random.default_rng(seed)
+    levels = schedule.levels.to_numpy().copy()
+    days, zones = levels.shape
+    for spell in spells:
+        starts = rng.random((days, zones)) < spell.per_year / 365.0
+        lengths = rng.integers(spell.min_days, spell.max_days + 1, size=(days, zones))
+        for day, zone in zip(*np.nonzero(starts)):
+            levels[day : day + lengths[day, zone], zone] = int(Level.NONE)
+    frame = pd.DataFrame(levels, index=schedule.levels.index, columns=schedule.levels.columns)
+    return replace(schedule, levels=frame)
+
+
+# The words a connectivity file may use for each level
+LEVEL_WORDS = {
+    "none": Level.NONE,
+    "cut": Level.NONE,
+    "0": Level.NONE,
+    "phone": Level.SMS,
+    "phone only": Level.SMS,
+    "sms": Level.SMS,
+    "1": Level.SMS,
+    "internet": Level.INTERNET,
+    "2": Level.INTERNET,
+}
+
+
+def parse_levels(table: pd.DataFrame) -> pd.DataFrame:
+    # Read a connectivity table with columns date, zone, level (one row per zone
+    # per day you want to set; level is none / phone / internet, or 0 / 1 / 2).
+    # Returns the same rows with a proper date and an integer Level.
+    missing = {"date", "zone", "level"} - set(table.columns)
+    if missing:
+        raise ValueError(f"The connectivity file needs the columns date, zone and level; missing: {sorted(missing)}")
+    words = table["level"].astype(str).str.strip().str.lower()
+    unknown = sorted(set(words) - set(LEVEL_WORDS))
+    if unknown:
+        raise ValueError(f"Unknown connection level(s) {unknown}; use none, phone or internet (or 0, 1, 2)")
+    return pd.DataFrame(
+        {
+            "date": pd.to_datetime(table["date"]),
+            "zone": table["zone"].astype(str).str.strip(),
+            "level": words.map(LEVEL_WORDS).astype(int),
+        }
+    )
+
+
+def with_levels(schedule: Schedule, table: pd.DataFrame) -> Schedule:
+    # Set the given zones' connection on the given days, overriding whatever was
+    # drawn. Days outside the outbreak are ignored; an unknown zone is an error,
+    # so a typo cannot silently do nothing.
+    table = parse_levels(table)
+    unknown = sorted(set(table["zone"]) - set(schedule.levels.columns))
+    if unknown:
+        raise ValueError(f"The connectivity file names zones that are not in the data: {unknown}")
+    table = table[table["date"].isin(schedule.levels.index)]
+    levels = schedule.levels.copy()
+    for zone, rows in table.groupby("zone"):
+        levels.loc[rows["date"].to_numpy(), zone] = rows["level"].to_numpy()
+    return replace(schedule, levels=levels)
+
+
 def always_connected(schedule: Schedule) -> Schedule:
     # The no-outage reference: internet every day with full sessions, hubs and server always up
     return Schedule(

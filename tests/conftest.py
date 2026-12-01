@@ -41,3 +41,22 @@ def simulation_csv(tmp_path: Path) -> Path:
     rows = [(date, "North Kivu", "Alpha", str(2 * i), "0") for i, date in enumerate(dates, start=1)]
     rows += [(date, "Ituri", "Bravo", str(i), "0") for i, date in enumerate(dates, start=1)]
     return write_moh_csv(tmp_path / "simulation.csv", rows)
+
+
+@pytest.fixture
+def outbreak_csv(tmp_path: Path) -> Path:
+    """Four zones in two provinces over 70 days, with bursts, so budgets and hubs matter."""
+    dates = pd.date_range("2020-01-01", periods=70).strftime("%Y-%m-%d")
+    daily = {
+        ("North Kivu", "Alpha"): lambda day: 3 if 20 <= day < 40 else (1 if day % 3 == 0 else 0),
+        ("North Kivu", "Bravo"): lambda day: 5 if day >= 45 else 0,
+        ("Ituri", "Charlie"): lambda day: 2 if day % 2 == 0 else 1,
+        ("Ituri", "Delta"): lambda day: 4 if 10 <= day < 25 else 0,
+    }
+    rows = []
+    for (province, zone), new_cases in daily.items():
+        total = 0
+        for day, date in enumerate(dates):
+            total += new_cases(day)
+            rows.append((date, province, zone, str(total), "0"))
+    return write_moh_csv(tmp_path / "outbreak.csv", rows)

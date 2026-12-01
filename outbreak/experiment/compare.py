@@ -7,19 +7,15 @@ from dataclasses import dataclass
 import pandas as pd
 
 from outbreak.config import DesignConfig
-from outbreak.forecast.negbin import NegBinForecaster
+from outbreak.experiment.pipeline import forecast_rows, simulate
 from outbreak.metrics import (
-    DETECTION_LIMIT_DAYS,
     crps_scores,
     detection_summary,
     false_decline_rate,
     mae,
     mean_with_ci,
-    rise_flags,
-    rise_onsets,
     wis_scores,
 )
-from outbreak.sim.network import CentralStore
 from outbreak.sim.world import prepare_run
 
 __all__ = [
@@ -33,9 +29,6 @@ __all__ = [
     "zero_baseline_scores",
 ]
 
-_NEVER_SYNCED = {"family": "never_synced", "mean": 0.0, "alpha_daily": 0.0, "alpha_total": 0.0}
-
-
 @dataclass(frozen=True)
 class DesignRun:
     forecasts: pd.DataFrame  # one row per origin day, zone and week ahead
@@ -45,112 +38,39 @@ class DesignRun:
 
 
 def run_design(config: DesignConfig) -> DesignRun:
-    # Simulate every day of the outbreak under one design, one scenario and one seed.
-    # Each day: zones receive their delayed reports, the design moves data toward
-    # the server, the forecaster refits on what the server holds, and open rises
-    # are checked against the server's view. Connectivity, the daily connection
-    # levels and the delays depend only on the scenario and the seed, so every
-    # design with the same scenario and seed faces exactly the same network.
+    # Simulate every day of the outbreak under one design, one scenario and one seed
+    # (outbreak/experiment/pipeline.py): zones receive their delayed reports, the
+    # design moves data toward the server, the forecaster refits on what the server
+    # holds, and open rises are checked against the server's view. Connectivity,
+    # the daily connection levels and the delays depend only on the scenario and
+    # the seed, so every design with the same scenario and seed faces exactly the
+    # same network.
     scenario = config.scenario
-    # Everything the run needs is built in one place, the same way for every
-    # design, so designs with the same scenario and seed face the same network.
     world = prepare_run(scenario, config.design, config.seed)
-    zones, zone_hubs, nodes = world.zones, world.zone_hubs, world.nodes
-    internet, phone_only = world.internet, world.phone_only
-    truth, reported, schedule, design = world.truth, world.reported, world.schedule, world.design
-    dates = truth.index
-    events = [(event.label, event.start, event.days, event.zones) for event in world.events]
-
-    store = CentralStore(zones, dates[0])
-    forecaster = NegBinForecaster(config.window_days)
-
-    true_last7 = truth.rolling(7, min_periods=1).sum()
-    targets = {week: truth.rolling(7).sum().shift(-7 * week) for week in range(1, config.horizon_weeks + 1)}
-    last_origin = dates[-7 * config.horizon_weeks - 1] if len(dates) > 7 * config.horizon_weeks else None
-    # Only rises with a full detection window before the data ends are scored
-    open_rises = [
-        (zone, onset)
-        for zone, onset in rise_onsets(truth)
-        if onset <= dates[-1] - pd.Timedelta(days=DETECTION_LIMIT_DAYS)
-    ]
-    rises = []
-
-    rows = []
-    for day, date in enumerate(dates):
-        for node in nodes:
-            node.receive(date, int(reported.at[date, node.zone]))
-        updated = design.step(date, nodes, store, schedule)
-        history = store.history()
-        seen_last7 = _seen_daily(history, dates[: day + 1], zones).rolling(7, min_periods=1).sum()
-        open_rises = _check_rises(open_rises, rise_flags(seen_last7), date, rises)
-
-        if last_origin is None or date > last_origin:
-            continue
-        forecaster.fit(history)
-        predicted = forecaster.predict(7).set_index("zone").to_dict("index")
-        for node in nodes:
-            forecast = predicted.get(node.zone, _NEVER_SYNCED)
-            common = {
-                "date": date,
-                "zone": node.zone,
-                "scenario": scenario.name,
-                "design": config.design,
-                "seed": config.seed,
-                "y_pred": forecast["mean"],  # a constant-rate model predicts the same total for every week ahead
-                "family": forecast["family"],
-                "alpha_daily": forecast["alpha_daily"],
-                "alpha_total": forecast["alpha_total"],
-                "staleness_days": store.staleness(node.zone, date),
-                "unsynced_cases": design.held_cases(node),
-                "updated": node.zone in updated,
-                "true_last7": int(true_last7.at[date, node.zone]),
-                "seen_last7": int(seen_last7.at[date, node.zone]),
-            }
-            for week, target in targets.items():
-                rows.append({**common, "week": week, "y_true": int(target.at[date, node.zone])})
-
-    forecasts = pd.DataFrame(rows)
+    trace = simulate(
+        world,
+        config.design,
+        methods=[config.forecaster],
+        horizon_weeks=config.horizon_weeks,
+        refit_every=config.refit_every,
+        train_days=config.train_days,
+    )
     keys = {"scenario": scenario.name, "design": config.design, "seed": config.seed}
-    rises_table = pd.DataFrame(rises, columns=["zone", "onset", "detected_on", "delay_days"])
+    forecasts = forecast_rows(trace, config.forecaster)
+    forecasts = forecasts.assign(**keys)[
+        ["date", "zone", "scenario", "design", "seed", "y_pred", "family", "alpha_total", "staleness_days",
+         "unsynced_cases", "updated", "true_last7", "seen_last7", "week", "y_true"]
+    ]
+    events = [(event.label, event.start, event.days, event.zones) for event in world.events]
     links = pd.DataFrame(
         {
-            "zone": zones,
-            "province": [zone_hubs[zone] for zone in zones],
-            "internet": [internet[zone] for zone in zones],
-            "phone_only": [phone_only[zone] for zone in zones],
+            "zone": world.zones,
+            "province": [world.zone_hubs[zone] for zone in world.zones],
+            "internet": [world.internet[zone] for zone in world.zones],
+            "phone_only": [world.phone_only[zone] for zone in world.zones],
         }
     )
-    return DesignRun(forecasts=forecasts, rises=rises_table.assign(**keys), links=links.assign(**keys), events=events)
-
-
-def _seen_daily(history: pd.DataFrame, dates: pd.DatetimeIndex, zones: list[str]) -> pd.DataFrame:
-    # Daily cases the server holds (full records plus SMS estimates), date x zone
-    if history.empty:
-        return pd.DataFrame(0, index=dates, columns=zones)
-    daily = history.groupby(["date", "zone"])["cases"].sum().unstack(fill_value=0)
-    return daily.reindex(index=dates, columns=zones, fill_value=0)
-
-
-def _check_rises(
-    open_rises: list[tuple[str, pd.Timestamp]],
-    seen_flags: pd.DataFrame,
-    date: pd.Timestamp,
-    closed: list[tuple],
-) -> list[tuple[str, pd.Timestamp]]:
-    # A rise is detected on the first day the server's own data shows a rise (same
-    # rule as the truth) on any day from its onset on. Unseen after
-    # DETECTION_LIMIT_DAYS it is missed. Closed rises go to `closed`; the rest are returned.
-    still_open = []
-    for zone, onset in open_rises:
-        if onset > date:
-            still_open.append((zone, onset))
-        elif seen_flags.loc[onset:date, zone].any():
-            closed.append((zone, onset, date, float((date - onset).days)))
-        elif (date - onset).days >= DETECTION_LIMIT_DAYS:
-            closed.append((zone, onset, pd.NaT, float("nan")))
-        else:
-            still_open.append((zone, onset))
-    return still_open
+    return DesignRun(forecasts=forecasts, rises=trace.rises.assign(**keys), links=links.assign(**keys), events=events)
 
 
 def run_scores(run: DesignRun) -> dict[str, float]:

@@ -1,6 +1,6 @@
 import pandas as pd
 
-from outbreak.sim.designs import DirectSync, RelayHub, SmsFallback
+from outbreak.sim.designs import DirectSync, RelayHub, RelaySms, SmsFallback
 from outbreak.sim.network import CentralStore, Node
 from outbreak.sim.outages import Level, Schedule
 
@@ -78,22 +78,49 @@ def test_each_sms_reports_only_the_cases_since_the_previous_one():
     assert node.unsynced_cases == 8
 
 
-def test_relay_uses_phone_signal_to_reach_the_hub_and_forwards_after_the_lag():
-    design, schedule = RelayHub({"A": "H"}, lag_days=1), _schedule([Level.SMS, Level.NONE])
+def test_relay_reaches_the_hub_only_by_internet_and_forwards_after_the_lag():
+    design = RelayHub({"A": "H"}, lag_days=1, short_session_days=3)
+    schedule = _schedule([Level.SMS, Level.INTERNET, Level.NONE])
     node, store = Node("A"), CentralStore(["A"], DATES[0])
     node.receive(DATES[0], 4)
     design.step(DATES[0], [node], store, schedule)
-    assert store.history().empty  # at the hub, waiting out the lag
-    assert design.held_cases(node) == 4
-    node.receive(DATES[1], 0)
+    assert node.unsynced_cases == 4  # phone signal cannot carry full records to the hub
+    node.receive(DATES[1], 1)
     design.step(DATES[1], [node], store, schedule)
-    assert store.history()["cases"].sum() == 4
-    assert store.staleness("A", DATES[1]) == 1  # the newest data is from day 0
+    assert store.history().empty  # at the hub, waiting out the lag
+    assert design.held_cases(node) == 5
+    node.receive(DATES[2], 0)
+    design.step(DATES[2], [node], store, schedule)
+    assert store.history()["cases"].sum() == 5
+    assert store.staleness("A", DATES[2]) == 1  # the newest data is from day 1
+
+
+def test_relay_short_session_hands_over_only_the_oldest_days():
+    design = RelayHub({"A": "H"}, lag_days=0, short_session_days=2)
+    schedule = _schedule([Level.NONE, Level.NONE, Level.NONE, Level.INTERNET], short=True)
+    node, store, staleness = _simulate(design, schedule, [1, 1, 1, 1])
+    assert store.history()["date"].tolist() == list(DATES[:2])
+    assert node.unsynced_cases == 2
+    assert staleness[-1] == 2  # newest data held is from day 1
 
 
 def test_relay_hub_holds_data_while_its_link_is_down():
-    design = RelayHub({"A": "H"}, lag_days=1)
+    design = RelayHub({"A": "H"}, lag_days=1, short_session_days=3)
     node, store, _ = _simulate(design, _schedule([Level.INTERNET] * 3, hub_up=False), [1, 2, 3])
     assert store.history().empty
     assert node.unsynced_cases == 0
     assert design.held_cases(node) == 6
+
+
+def test_relay_sms_texts_the_office_directly_while_full_records_go_through_the_hub():
+    design = RelaySms({"A": "H"}, lag_days=1, short_session_days=3)
+    schedule = _schedule([Level.INTERNET, Level.SMS, Level.NONE])
+    node, store = Node("A"), CentralStore(["A"], DATES[0])
+    node.receive(DATES[0], 2)
+    design.step(DATES[0], [node], store, schedule)  # day 0 handed to the hub
+    node.receive(DATES[1], 3)
+    design.step(DATES[1], [node], store, schedule)  # hub forwards day 0; day 1 goes by SMS
+    history = store.history().set_index("date")["cases"]
+    assert history.to_dict() == {DATES[0]: 2, DATES[1]: 3}
+    assert store.staleness("A", DATES[1]) == 0  # the SMS is from today
+    assert node.unsynced_cases == 3  # day 1's full record still waits for internet

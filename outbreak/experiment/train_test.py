@@ -3,8 +3,11 @@
 # that actually REACHED the central office under one network topology, then test
 # it on weeks it has never seen.
 #
-# Pipeline steps 3-5 (sync -> forecast -> score). This is the RQ2 experiment:
-# does the way data travels change how well we can forecast?
+# Pipeline steps 3-5 (sync -> forecast -> score). A SUPPORTING experiment for
+# RQ1 (not RQ2): does the way data travels change how well a forecaster trained
+# on one period does on a later period it never saw? RQ2 itself is in
+# outbreak/experiment/corrections.py. This experiment still uses the simple
+# flat-rate forecaster in outbreak/forecast/negbin.py as a fixed reference.
 #
 # The important idea: the forecaster never sees the true counts. It only sees
 # what arrived. If the network is bad, the forecaster is training on a late and
@@ -271,7 +274,7 @@ def score_forecasts(forecasts: pd.DataFrame) -> pd.DataFrame:
 
 # Compare every topology against one reference topology, SEED BY SEED.
 #
-# This is the right way round for RQ2. Every topology runs on the same seeds, so
+# This is the right way round for comparing topologies. Every topology runs on the same seeds, so
 # seed 3 means the same outages whichever topology we look at. Lining the seeds
 # up and taking the difference cancels out "seed 3 was simply a bad week", which
 # would otherwise swamp the much smaller effect of the topology itself.

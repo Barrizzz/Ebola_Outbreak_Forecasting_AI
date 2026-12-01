@@ -1,6 +1,6 @@
 {
   "name": "baseline",
-  "description": "Every zone's connectivity drawn at random per seed; 4-day Beni conflict blackout (Sep 2018); 7-day central server failure in the April 2019 surge.",
+  "description": "Every zone's connectivity drawn at random per seed; 4-day Beni conflict blackout (Sep 2018); 7-day central server failure in the April 2019 surge. Random short (1-2 d), medium (3-7 d) and long (14-30 d) outage spells per zone.",
   "connectivity": {
     "default": {
       "internet": [0.3, 0.9],
@@ -11,9 +11,34 @@
     },
     "overrides": {}
   },
+  "outage_spells": {
+    "short": {
+      "per_year": 6,
+      "days": [1, 2]
+    },
+    "medium": {
+      "per_year": 3,
+      "days": [3, 7]
+    },
+    "long": {
+      "per_year": 1,
+      "days": [14, 30]
+    }
+  },
   "events": [
-    {"type": "blackout", "label": "beni_conflict", "targets": ["beni_region"], "start": "2018-09-22", "days": 4},
-    {"type": "server_down", "label": "server_failure", "start": "2019-04-08", "days": 7}
+    {
+      "type": "blackout",
+      "label": "beni_conflict",
+      "targets": ["beni_region"],
+      "start": "2018-09-22",
+      "days": 4
+    },
+    {
+      "type": "server_down",
+      "label": "server_failure",
+      "start": "2019-04-08",
+      "days": 7
+    }
   ],
   "network": {
     "short_session_prob": 0.3,

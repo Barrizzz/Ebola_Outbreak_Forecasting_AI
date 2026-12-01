@@ -52,3 +52,29 @@ def test_always_connected_has_no_outages():
     assert schedule.levels.eq(Level.INTERNET).all().all()
     assert not schedule.short_session.any().any()
     assert schedule.hub_up.all().all() and schedule.server_up.all()
+
+
+def test_a_connectivity_file_overrides_the_drawn_levels():
+    import pandas as pd
+    import pytest
+
+    from outbreak.sim.outages import Level, draw_schedule, with_levels
+
+    dates = pd.date_range("2020-01-01", periods=5)
+    schedule = draw_schedule(dates, {"A": 1.0, "B": 1.0}, {"A": 0.0, "B": 0.0}, ["H"], 1.0, 0.0, seed=0)
+    table = pd.DataFrame(
+        {
+            "date": ["2020-01-02", "2020-01-03", "2021-01-01"],  # the last day is outside the data: ignored
+            "zone": ["A", "A", "A"],
+            "level": ["none", "Phone", "internet"],
+        }
+    )
+    levels = with_levels(schedule, table).levels
+    assert levels["A"].tolist() == [Level.INTERNET, Level.NONE, Level.SMS, Level.INTERNET, Level.INTERNET]
+    assert (levels["B"] == Level.INTERNET).all()  # zones not in the file keep their draw
+    with pytest.raises(ValueError, match="not in the data"):
+        with_levels(schedule, table.assign(zone="Typo"))
+    with pytest.raises(ValueError, match="Unknown connection level"):
+        with_levels(schedule, table.assign(level="carrier pigeon"))
+    with pytest.raises(ValueError, match="needs the columns"):
+        with_levels(schedule, table.drop(columns="level"))
