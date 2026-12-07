@@ -1,5 +1,5 @@
 # To run:
-#     .venv\Scripts\streamlit run app\main.py
+#   .venv\Scripts\streamlit run app\main.py
 #
 #   Sidebar  1 Outbreak data        built-in DRC Ebola data, or upload your own
 #            2 Network              sync setup, seed, how good connections are
@@ -38,12 +38,6 @@ import charts  # noqa: E402
 import runner  # noqa: E402
 
 st.set_page_config(page_title="Outbreak sync simulator", layout="wide")
-
-# Hide Streamlit's own "running" indicator at the top right (it cycles through
-# little animated icons). Instead, every slow step below shows a plain spinning
-# circle with a message saying what it is doing.
-st.markdown('<style>[data-testid="stStatusWidget"] {display: none;}</style>', unsafe_allow_html=True)
-
 
 # ---------------------------------------------------------------------------
 # Cached steps (only re-run when their inputs change)
