@@ -112,3 +112,11 @@ def test_spells_cut_every_connection_for_their_length():
                 assert end - day >= 5 or end == dead.size
                 day = end
             day += 1
+
+
+def test_days_waiting_at_a_hub_are_not_reported_as_held(outbreak_csv):
+    scenario = _scenario(outbreak_csv, default_link=LinkSpec((1.0, 1.0), (0.0, 0.0)), events=(), outage_spells=(), short_session_prob=0.0, hub_lag_days=5)
+    env = SyncEnv(prepare_run(scenario, "relay_sms", 0), "relay_sms", budget=4)
+    env.step(np.full(env.n_zones, INTERNET))  # day 0 now waits at the hub
+    env.step(np.full(env.n_zones, SMS))  # day 1 reaches the office by text
+    assert (env.complete_until("all") == 0).all()
