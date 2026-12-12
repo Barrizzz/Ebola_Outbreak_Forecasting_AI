@@ -45,7 +45,7 @@ SPELLS = (
     Spell("long", 1.0, 14, 30),
 )
 CONNECTION = {0: "cut", 1: "phone only", 2: "internet"}
-NO_BUDGET = "No budget: every zone syncs whenever it can"
+NO_LIMIT = "No daily limit: every zone syncs whenever it can"
 FORECASTERS = {
     "staleness_sms": "Staleness-aware (knows each zone's data age)",
     "ar": "Plain autoregressive",
@@ -118,15 +118,15 @@ def build_scenario(settings: dict, data_path: Path) -> Scenario:
 
 
 def policy_choices() -> list[str]:
-    """No budget, each fixed rule, and every trained DQN in models/."""
-    choices = [NO_BUDGET] + [f"Rule: {name}" for name in RULES]
+    """No daily limit, each fixed rule, and every trained DQN in models/."""
+    choices = [NO_LIMIT] + [f"Rule: {name}" for name in RULES]
     choices += [f"DQN: {path.stem}" for path in sorted(MODELS.glob("dqn_*.npz"))]
     return choices
 
 
 def make_policy(choice: str, seed: int) -> Policy | None:
     """Build the policy object for one of those options."""
-    if choice == NO_BUDGET:
+    if choice == NO_LIMIT:
         return None
     kind, name = choice.split(": ", 1)
     if kind == "Rule":
@@ -157,9 +157,9 @@ def run(
     if connectivity is not None and setup != "ideal":
         world = replace(world, schedule=with_levels(world.schedule, connectivity))
     policy = make_policy(settings["policy"], seed)
-    budget = int(settings["budget"]) if policy is not None else None
+    daily_capacity = int(settings["daily_capacity"]) if policy is not None else None
     trace = simulate(
-        world, setup, list(FORECASTERS), load_config().forecast, policy, budget
+        world, setup, list(FORECASTERS), load_config().forecast, policy, daily_capacity
     )
     return RunResult(
         trace=trace,

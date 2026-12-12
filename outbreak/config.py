@@ -54,7 +54,7 @@ class ExperimentConfig:
     policy_scenario: Path
     setups: tuple[str, ...]
     test_seeds: tuple[int, ...]
-    budget: int
+    daily_capacity: int  # zone reports the office can fully process per day
     forecast: ForecastConfig
     dqn: DqnConfig
 
@@ -68,7 +68,7 @@ def load_config(path: Path = DEFAULT_CONFIG) -> ExperimentConfig:
         policy_scenario=ROOT / raw["policy_scenario"],
         setups=tuple(raw["setups"]),
         test_seeds=tuple(raw["test_seeds"]),
-        budget=raw["budget"],
+        daily_capacity=raw["daily_capacity"],
         forecast=ForecastConfig(**raw["forecast"]),
         dqn=DqnConfig(**{**dqn, "train_seeds": tuple(dqn["train_seeds"])}),
     )

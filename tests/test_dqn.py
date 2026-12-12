@@ -97,7 +97,12 @@ def test_backpropagation_matches_numerical_gradients():
 def test_the_largest_gains_over_skipping_win_the_slots():
     q = np.array([[0.0, 1.0, 0.5], [0.0, 3.0, 0.0], [0.0, 0.2, 2.0], [0.0, 9.0, 9.0]])
     feasible = np.array([[1, 1, 1], [1, 1, 0], [1, 1, 1], [1, 0, 0]], dtype=bool)
-    assert select_actions(q, feasible, budget=2).tolist() == [SKIP, INTERNET, SMS, SKIP]
+    assert select_actions(q, feasible, daily_capacity=2).tolist() == [
+        SKIP,
+        INTERNET,
+        SMS,
+        SKIP,
+    ]
 
 
 def test_features_have_the_promised_shape():
@@ -118,7 +123,7 @@ def test_learning_lowers_the_loss_on_a_fixed_batch():
             16, dtype=np.float32
         ),  # no future value, so this is plain regression
     )
-    losses = [agent.learn(batch, budget=2) for _ in range(200)]
+    losses = [agent.learn(batch, daily_capacity=2) for _ in range(200)]
     assert losses[-1] < losses[0] / 5
 
 
@@ -148,8 +153,8 @@ def test_training_cycles_through_the_setups(outbreak_csv, reward):
 def test_bad_training_settings_are_rejected(outbreak_csv):
     with pytest.raises(ValueError, match="reward"):
         _run(outbreak_csv, reward="C")
-    with pytest.raises(ValueError, match="budget"):
-        replace(_run(outbreak_csv), budget=0)
+    with pytest.raises(ValueError, match="daily_capacity"):
+        replace(_run(outbreak_csv), daily_capacity=0)
 
 
 def test_test_seeds_must_not_be_training_seeds():

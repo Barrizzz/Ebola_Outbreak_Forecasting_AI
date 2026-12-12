@@ -36,14 +36,17 @@ METRICS = [
 
 def main(argv: Sequence[str] | None = None) -> None:
     args, config = parse_args(
-        "Compare sync policies under a budget (RQ3).", "rq3", argv, _options
+        "Compare sync policies under a limited daily capacity (RQ3).",
+        "rq3",
+        argv,
+        _options,
     )
     check_unseen(args.seeds, config.dqn.train_seeds)
     scenario = load_scenario(config.policy_scenario)
     policies = [UNLIMITED, *RULES, *find_models(args.models)]
-    budget = args.budget or config.budget
+    daily_capacity = args.daily_capacity or config.daily_capacity
     jobs = [
-        (scenario, *job, budget, config.forecast)
+        (scenario, *job, daily_capacity, config.forecast)
         for job in product(config.setups, args.seeds, policies)
     ]
     outputs = run_jobs(evaluate_policy, jobs, args.workers)
@@ -76,7 +79,7 @@ def main(argv: Sequence[str] | None = None) -> None:
 
 
 def _options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--budget", type=int, help="default: the config's budget")
+    parser.add_argument("--daily-capacity", type=int, help="default: the config's")
     parser.add_argument("--models", type=Path, default=Path("models"))
 
 
@@ -91,7 +94,7 @@ def find_models(folder: Path) -> list[Path]:
 
 
 def make_policy(policy: str | Path, seed: int) -> Policy | None:
-    """A fixed rule by name, a DQN by path, or None for no budget."""
+    """A fixed rule by name, a DQN by path, or None for no daily limit."""
     if policy == UNLIMITED:
         return None
     return (
@@ -104,19 +107,24 @@ def evaluate_policy(
     setup: str,
     seed: int,
     policy: str | Path,
-    budget: int,
+    daily_capacity: int,
     config: ForecastConfig,
 ) -> tuple[dict, pd.DataFrame]:
     """Score one policy on one setup and one unseen seed; also returns its rises."""
     chooser = make_policy(policy, seed)
     world = prepare_world(scenario, setup, seed)
     trace = simulate(
-        world, setup, METHODS, config, chooser, None if chooser is None else budget
+        world,
+        setup,
+        METHODS,
+        config,
+        chooser,
+        None if chooser is None else daily_capacity,
     )
     name = policy.stem if isinstance(policy, Path) else policy
     keys = {"scenario": scenario.name, "setup": setup, "seed": seed, "policy": name}
-    limit = float("nan") if chooser is None else budget
-    scores = {**keys, "budget": limit, **trace_scores(trace, METHODS)}
+    limit = float("nan") if chooser is None else daily_capacity
+    scores = {**keys, "daily_capacity": limit, **trace_scores(trace, METHODS)}
     return scores, trace.rises.assign(**keys)
 
 

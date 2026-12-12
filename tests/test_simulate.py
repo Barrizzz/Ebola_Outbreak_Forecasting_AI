@@ -89,9 +89,11 @@ def test_texting_never_makes_data_older(outbreak_csv):
     assert (sms.age["all"] <= direct.age["all"]).all()
 
 
-def test_a_budget_makes_data_older(outbreak_csv):
+def test_a_daily_capacity_makes_data_older(outbreak_csv):
     unlimited = _simulate(_scenario(outbreak_csv), "direct")
-    limited = _simulate(_scenario(outbreak_csv), "direct", policy=MaxAge(), budget=1)
+    limited = _simulate(
+        _scenario(outbreak_csv), "direct", policy=MaxAge(), daily_capacity=1
+    )
     assert limited.updated.sum(axis=1).max() == 1
     assert network_scores(limited)["aoi_mean"] > network_scores(unlimited)["aoi_mean"]
 

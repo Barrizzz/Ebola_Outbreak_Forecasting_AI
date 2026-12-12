@@ -33,7 +33,9 @@ def zone_features(observation: Observation) -> np.ndarray:
     """State of every zone, scaled to roughly 0..1."""
     zones = observation.age.size
     last7, prev7 = observation.seen_last7, observation.seen_prev7
-    budget = observation.budget if observation.budget is not None else zones
+    daily_capacity = (
+        observation.daily_capacity if observation.daily_capacity is not None else zones
+    )
     columns = [
         np.minimum(observation.age, 60) / 30.0,
         np.minimum(observation.age_full, 60) / 30.0,
@@ -47,13 +49,13 @@ def zone_features(observation: Observation) -> np.ndarray:
         np.full(zones, float(observation.server_up)),
         np.full(zones, float(observation.tree)),
         np.full(zones, float(observation.has_sms)),
-        np.full(zones, budget / zones),
+        np.full(zones, daily_capacity / zones),
     ]
     return np.column_stack(columns).astype(np.float32)
 
 
 def select_actions(
-    q: np.ndarray, feasible: np.ndarray, budget: int | None
+    q: np.ndarray, feasible: np.ndarray, daily_capacity: int | None
 ) -> np.ndarray:
     """Sync the zones whose best working channel gains most over skipping.
 
@@ -63,7 +65,7 @@ def select_actions(
     sync_q = np.where(feasible[:, 1:], q[:, 1:], -np.inf)
     channels = 1 + np.argmax(sync_q, axis=1)
     gain = sync_q.max(axis=1) - q[:, SKIP]
-    return assign_slots(gain, channels, np.isfinite(gain), budget)
+    return assign_slots(gain, channels, np.isfinite(gain), daily_capacity)
 
 
 class Network:
@@ -127,9 +129,9 @@ class DQNPolicy:
             q = self._rng.random((observation.age.size, ACTIONS))
         else:
             q = self.online.forward(zone_features(observation))[0]
-        return select_actions(q, observation.feasible, observation.budget)
+        return select_actions(q, observation.feasible, observation.daily_capacity)
 
-    def learn(self, batch: Batch, budget: int | None) -> float:
+    def learn(self, batch: Batch, daily_capacity: int | None) -> float:
         """One gradient step; returns the Huber loss before it."""
         days, zones, features = batch.states.shape
         q, activations = self.online.forward(batch.states.reshape(-1, features))
@@ -140,7 +142,9 @@ class DQNPolicy:
         next_target = self.target.forward(next_states)[0].reshape(days, zones, ACTIONS)
         next_actions = np.stack(
             [
-                select_actions(next_online[day], batch.next_feasible[day], budget)
+                select_actions(
+                    next_online[day], batch.next_feasible[day], daily_capacity
+                )
                 for day in range(days)
             ]
         )

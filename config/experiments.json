@@ -7,7 +7,7 @@
   "policy_scenario": "config/scenarios/baseline.json",
   "setups": ["direct", "sms", "relay", "relay_sms"],
   "test_seeds": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-  "budget": 4,
+  "daily_capacity": 4,
   "forecast": {
     "horizon_weeks": 4,
     "refit_every_days": 7,

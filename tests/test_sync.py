@@ -148,17 +148,17 @@ def test_the_array_simulator_matches_the_reference_every_day(outbreak_csv, setup
         )
 
 
-def test_going_over_the_budget_is_an_error(outbreak_csv):
+def test_going_over_the_daily_capacity_is_an_error(outbreak_csv):
     sim = SyncSimulator(
-        prepare_world(_scenario(outbreak_csv), "direct", 0), "direct", budget=1
+        prepare_world(_scenario(outbreak_csv), "direct", 0), "direct", daily_capacity=1
     )
-    with pytest.raises(ValueError, match="budget is 1"):
+    with pytest.raises(ValueError, match="daily_capacity is 1"):
         sim.step(np.full(sim.n_zones, INTERNET))
 
 
 def test_a_channel_the_connection_cannot_carry_moves_nothing(outbreak_csv):
     sim = SyncSimulator(
-        prepare_world(_scenario(outbreak_csv), "sms", 0), "sms", budget=4
+        prepare_world(_scenario(outbreak_csv), "sms", 0), "sms", daily_capacity=4
     )
     while not sim.done:
         level, before = sim.observe().level, sim.full_until.copy()
@@ -169,7 +169,7 @@ def test_a_channel_the_connection_cannot_carry_moves_nothing(outbreak_csv):
 def test_feasible_channels_follow_the_connection_and_the_setup(outbreak_csv):
     world = prepare_world(_scenario(outbreak_csv), "direct", 0)
     for setup, has_sms in [("direct", False), ("relay_sms", True)]:
-        seen = SyncSimulator(world, setup, budget=2).observe()
+        seen = SyncSimulator(world, setup, daily_capacity=2).observe()
         assert seen.feasible[:, SKIP].all()
         np.testing.assert_array_equal(
             seen.feasible[:, INTERNET], seen.level == Level.INTERNET
@@ -182,7 +182,7 @@ def test_feasible_channels_follow_the_connection_and_the_setup(outbreak_csv):
 def test_a_policy_may_text_on_an_internet_day_to_skip_the_hub(outbreak_csv):
     world = prepare_world(_always_online(outbreak_csv), "relay_sms", 0)
     by_internet, by_text = (
-        SyncSimulator(world, "relay_sms", budget=4) for _ in range(2)
+        SyncSimulator(world, "relay_sms", daily_capacity=4) for _ in range(2)
     )
     by_internet.step(np.full(4, INTERNET))
     by_text.step(np.full(4, SMS))
