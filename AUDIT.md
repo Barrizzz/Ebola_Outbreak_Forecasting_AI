@@ -195,3 +195,21 @@ Your target fits, with these adjustments:
 6. Keep the Streamlit dashboard? It works and its tests pass, but it is 712 lines plus two dependencies. *Suggested: keep it unless the paper does not need a demo.*
 7. Move the checkpoints to `models/`? *Suggested: yes.*
 8. For the Phase 4 sweep, reuse the capacity-4 DQN or retrain at each capacity? *Suggested: retrain, since a reviewer will ask.*
+
+## 11. Numbers changed by the Phase 2 fixes
+
+Seeds 0–9, before → after. Everything not listed is identical to 1e-9.
+
+| Fix | Table | Example | WIS | MAE |
+|---|---|---|---|---|
+| B1 `relay_sms` counted hub days as held | RQ1 `relay_sms` | baseline | 0.6449 → 0.6450 | 1.0039 → 1.0041 |
+| B1 | RQ3 `relay_sms`, one DQN-B run and two rules | largest paired change | 0.2454 → 0.2459 (MAE) | |
+| B2 `drop_recent` fell back on the dropped week | RQ2 `direct` and `sms`, all forecasts | baseline | 0.7335 → 0.7413 | 1.2688 → 1.2755 |
+| B2 | RQ2 `relay` and `relay_sms`, all forecasts | baseline | 0.7347 → 0.7414 | 1.2510 → 1.2570 |
+| B2 | RQ2 every setup, stale forecasts | baseline | 0.8619 → 0.8618 | unchanged to 1e-4 |
+
+One significance flag changed: in `ituri_phone_only`, `relay_sms`, all forecasts, the MAE gap between
+`drop_recent` and `staleness` is no longer larger than its 95% interval. B3 only changed a figure title.
+
+The restructured code (Phase 3) reproduces the fixed numbers to 1e-9, and retraining the DQN gives
+checkpoints that match the stored ones bit for bit.

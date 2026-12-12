@@ -1,0 +1,32 @@
+{
+  "scenarios": [
+    "config/scenarios/baseline.json",
+    "config/scenarios/beni_region_dead.json",
+    "config/scenarios/ituri_phone_only.json"
+  ],
+  "policy_scenario": "config/scenarios/baseline.json",
+  "setups": ["direct", "sms", "relay", "relay_sms"],
+  "test_seeds": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+  "budget": 4,
+  "forecast": {
+    "horizon_weeks": 4,
+    "refit_every_days": 7,
+    "train_days": 112,
+    "min_rows": 40
+  },
+  "dqn": {
+    "train_seeds": [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119],
+    "runs": 3,
+    "episodes": 120,
+    "lr": 0.0005,
+    "gamma": 0.9,
+    "batch_days": 32,
+    "warmup_days": 500,
+    "buffer_days": 20000,
+    "epsilon_start": 1.0,
+    "epsilon_end": 0.05,
+    "epsilon_fraction": 0.7,
+    "error_weight": 1.0,
+    "reward_scale": 0.1
+  }
+}

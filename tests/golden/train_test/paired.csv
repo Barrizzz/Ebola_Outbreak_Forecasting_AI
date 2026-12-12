@@ -1,5 +1,0 @@
-topology,vs,seeds,wis_difference,ci95,beyond_noise,scenario
-direct,ideal,3,0.0019335583604845514,0.016127373161743674,False,baseline
-relay,ideal,3,0.004664120453739605,0.015469605376633696,False,baseline
-relay_sms,ideal,3,0.001901981969908891,0.01579094837486944,False,baseline
-sms,ideal,3,3.339112566620265e-05,0.015999323722865375,False,baseline
