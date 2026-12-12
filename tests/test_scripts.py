@@ -70,6 +70,15 @@ def test_every_summary_has_intervals_and_paired_differences(small_config, tmp_pa
         assert {"difference", "ci95", "beyond_noise"} <= set(tables[paired])
 
 
+def test_zone_tables_add_up_to_the_overall_scores(small_config, tmp_path):
+    tables = _main(run_rq1, small_config, tmp_path / "rq1")
+    zones = tables["zones"].query("setup == 'sms'")
+    overall = tables["summary"].set_index("setup").loc["sms"]
+    assert len(zones) == 4
+    assert zones["data_age"].mean() == pytest.approx(overall["aoi_mean"])
+    assert zones["missed_rises"].sum() == pytest.approx(overall["missed_rises"])
+
+
 def test_rq2_tables(small_config, tmp_path):
     tables = _main(run_rq2, small_config, tmp_path / "rq2")
     assert set(tables) == {"scores", "summary", "paired", "by_week_paired"}

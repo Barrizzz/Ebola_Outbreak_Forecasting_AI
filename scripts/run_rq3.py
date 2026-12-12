@@ -14,7 +14,7 @@ from outbreak.dqn import DQNPolicy
 from outbreak.network import prepare_world
 from outbreak.policies import RULES, Policy, make_rule
 from outbreak.scenarios import Scenario, load_scenario
-from outbreak.simulate import simulate, trace_scores
+from outbreak.simulate import ZONE_METRICS, simulate, trace_scores, zone_scores
 from scripts.common import compare, log, parse_args, run_jobs, write_tables
 
 UNLIMITED = "unlimited"
@@ -22,6 +22,7 @@ REFERENCE = "max_age"
 METHODS = ["ar", "staleness_sms"]
 METRICS = [
     "aoi_mean",
+    "aoi_worst_zone",
     "wis_staleness_sms",
     "mae_staleness_sms",
     "wis_ar",
@@ -53,7 +54,18 @@ def main(argv: Sequence[str] | None = None) -> None:
     outputs = run_jobs(evaluate_policy, jobs, args.workers)
 
     per_run = pd.DataFrame([scores for scores, _ in outputs])
-    by_policy = pool_training_runs(per_run)
+    by_policy = pool_training_runs(per_run, ["setup", "seed"], METRICS)
+    zones, zones_paired = compare(
+        pool_training_runs(
+            pd.concat([zones for _, zones in outputs]),
+            ["setup", "zone", "seed"],
+            ZONE_METRICS,
+        ),
+        ["setup", "zone"],
+        "policy",
+        [REFERENCE],
+        ZONE_METRICS,
+    )
     dqns = [name for name in by_policy["policy"].unique() if name.startswith("dqn_")]
     summary, paired = compare(
         by_policy, ["setup"], "policy", [REFERENCE, *dqns], METRICS
@@ -62,7 +74,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         "per_run": per_run,
         "summary": summary,
         "paired": paired,
-        "rises": pd.concat([rises for _, rises in outputs]),
+        "zones": zones,
+        "zones_paired": zones_paired,
     }
     if dqns:
         single_runs = per_run[per_run["policy"].str.startswith(("dqn_", REFERENCE))]
@@ -104,7 +117,7 @@ def evaluate_policy(
     daily_capacity: int,
     config: ForecastConfig,
 ) -> tuple[dict, pd.DataFrame]:
-    """Score one policy on one setup and one unseen seed; also returns its rises."""
+    """Score one policy on one setup and one unseen seed, overall and per zone."""
     chooser = make_policy(policy, seed)
     world = prepare_world(scenario, setup, seed)
     trace = simulate(
@@ -119,17 +132,16 @@ def evaluate_policy(
     keys = {"scenario": scenario.name, "setup": setup, "seed": seed, "policy": name}
     limit = float("nan") if chooser is None else daily_capacity
     scores = {**keys, "daily_capacity": limit, **trace_scores(trace, METHODS)}
-    return scores, trace.rises.assign(**keys)
+    return scores, zone_scores(trace).assign(**keys)
 
 
-def pool_training_runs(per_run: pd.DataFrame) -> pd.DataFrame:
+def pool_training_runs(
+    table: pd.DataFrame, by: list[str], metrics: list[str]
+) -> pd.DataFrame:
     """Average the DQN's training runs within each seed, so runs do not count as extra seeds."""
-    policy = per_run["policy"].str.replace(r"_run\d+$", "", regex=True)
-    return (
-        per_run.assign(policy=policy)
-        .groupby(["setup", "seed", "policy"], as_index=False)[METRICS]
-        .mean()
-    )
+    policy = table["policy"].str.replace(r"_run\d+$", "", regex=True)
+    groups = table.assign(policy=policy).groupby([*by, "policy"], as_index=False)
+    return groups[metrics].mean()
 
 
 if __name__ == "__main__":
