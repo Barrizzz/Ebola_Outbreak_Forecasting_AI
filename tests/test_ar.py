@@ -90,3 +90,9 @@ def test_the_staleness_model_learns_to_scale_up_stale_counts():
     today = np.array([[28.0 * (1 / 7), 28.0, 28.0]] * zones)  # one day of seven seen
     old = np.full(zones, 6.0)
     assert stale.predict(today, old)[0].mean() > plain.predict(today, old)[0].mean()
+
+
+def test_drop_recent_leaves_out_the_recent_week_before_its_first_fit():
+    forecaster = ARForecaster(get_method("drop_recent"), horizon_weeks=1)
+    mean, _ = forecaster.predict(np.array([[9.0, 4.0, 1.0]]), np.zeros(1))
+    assert mean[0, 0] == 4.0

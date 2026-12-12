@@ -233,7 +233,7 @@ class ARForecaster:
         for week in range(1, self.horizon_weeks + 1):
             fit = self.fits.get(week)
             if fit is None:
-                mean[:, week - 1] = w[0]  # persistence until there is something to learn from
+                mean[:, week - 1] = w[method.lag_weeks]  # persistence until there is something to learn from
             else:
                 mean[:, week - 1] = fit.mean(design)
                 alpha[:, week - 1] = fit.alpha
