@@ -8,11 +8,10 @@ from itertools import product
 import pandas as pd
 
 from outbreak.config import ForecastConfig
-from outbreak.metrics import mean_with_ci, paired_differences
 from outbreak.network import ResolvedEvent, prepare_world
 from outbreak.scenarios import Scenario, load_scenario
 from outbreak.simulate import error_scores, forecast_rows, network_scores, simulate
-from scripts.common import parse_args, run_jobs, write_tables
+from scripts.common import compare, parse_args, run_jobs, write_tables
 
 METHOD = "ar"
 REFERENCE = "direct"
@@ -42,27 +41,28 @@ def main(argv: Sequence[str] | None = None) -> None:
     per_run = pd.DataFrame([output["scores"] for output in outputs])
     by_week = pd.DataFrame([row for output in outputs for row in output["weeks"]])
     events = pd.DataFrame([row for output in outputs for row in output["events"]])
-    summary = mean_with_ci(
-        per_run,
-        ["scenario", "setup"],
-        [*HEADLINE, "aoi_p90", "rises", "updates", "unsent_cases_end"],
+    extra = ["aoi_p90", "rises", "updates", "unsent_cases_end"]
+    summary, paired = compare(
+        per_run, ["scenario"], "setup", [REFERENCE], [*HEADLINE, *extra]
     )
-    zero = pd.DataFrame([output["zero"] for output in outputs]).drop_duplicates(
-        "scenario"
+    zero = pd.DataFrame([output["zero"] for output in outputs])
+    weeks, weeks_paired = compare(
+        by_week, ["scenario", "week"], "setup", [REFERENCE], ["mae", "wis"]
     )
     tables = {
         "per_run": per_run,
-        "summary": pd.concat([summary, zero], ignore_index=True),
-        "paired": paired_differences(
-            per_run, ["scenario"], "setup", REFERENCE, HEADLINE
-        ),
-        "by_week": mean_with_ci(by_week, ["scenario", "setup", "week"], ["mae", "wis"]),
-        "rises": pd.concat([output["rises"] for output in outputs], ignore_index=True),
+        "summary": pd.concat([summary, zero.drop_duplicates("scenario")]),
+        "paired": paired,
+        "by_week": weeks,
+        "by_week_paired": weeks_paired,
+        "rises": pd.concat([output["rises"] for output in outputs]),
     }
     if not events.empty:
-        tables["events"] = mean_with_ci(
+        tables["events"], tables["events_paired"] = compare(
             events,
-            ["scenario", "event", "setup"],
+            ["scenario", "event"],
+            "setup",
+            [REFERENCE],
             ["aoi_mean", "mae", "false_decline_rate"],
         )
     write_tables(tables, args.out)

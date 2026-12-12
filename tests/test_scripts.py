@@ -62,9 +62,17 @@ def test_rq1_tables(small_config, tmp_path):
     assert row["wis_ci95"] == pytest.approx(ci95_half_width(direct))
 
 
+def test_every_summary_has_intervals_and_paired_differences(small_config, tmp_path):
+    tables = _main(run_rq1, small_config, tmp_path / "rq1")
+    for summary, paired in (("summary", "paired"), ("by_week", "by_week_paired")):
+        assert tables[summary]["wis_ci95"].notna().any()
+        assert set(tables[paired]["vs"]) == {"direct"}
+        assert {"difference", "ci95", "beyond_noise"} <= set(tables[paired])
+
+
 def test_rq2_tables(small_config, tmp_path):
     tables = _main(run_rq2, small_config, tmp_path / "rq2")
-    assert set(tables) == {"scores", "summary", "paired"}
+    assert set(tables) == {"scores", "summary", "paired", "by_week_paired"}
     assert set(tables["summary"].query("subset == 'all'")["seeds"]) == {2}
 
 
@@ -75,6 +83,6 @@ def test_rq3_trains_then_compares(small_config, tmp_path):
     assert {"unlimited", "max_age", "random", "dqn_A", "dqn_B"} <= set(
         tables["summary"]["policy"]
     )
-    assert set(tables["paired"]["vs"]) == {"dqn_A", "dqn_B"}
+    assert set(tables["paired"]["vs"]) == {"max_age", "dqn_A", "dqn_B"}
     with pytest.raises(ValueError, match="used to train"):
         _main(run_rq3, small_config, tmp_path / "rq3", *models, "--seeds", "100")

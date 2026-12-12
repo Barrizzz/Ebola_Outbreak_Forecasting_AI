@@ -8,12 +8,11 @@ from itertools import product
 import pandas as pd
 
 from outbreak.config import ForecastConfig
-from outbreak.metrics import mean_with_ci, paired_differences
 from outbreak.network import prepare_world
 from outbreak.scenarios import Scenario, load_scenario
 from outbreak.simulate import error_scores, forecast_rows, simulate
 from outbreak.sync import SETUPS
-from scripts.common import parse_args, run_jobs, write_tables
+from scripts.common import compare, parse_args, run_jobs, write_tables
 
 REFERENCE = "staleness"
 CORRECTIONS = [REFERENCE, "no_correction", "drop_recent", "nowcast", "vintage"]
@@ -30,20 +29,20 @@ def main(argv: Sequence[str] | None = None) -> None:
     ]
     scores = pd.concat(run_jobs(run_corrections, jobs, args.workers), ignore_index=True)
     by = ["scenario", "setup", "subset"]
-    write_tables(
-        {
-            "scores": scores,
-            "summary": mean_with_ci(
-                scores,
-                [*by, "week", "method"],
-                ["mae", "wis", "false_decline_rate", "rows"],
-            ),
-            "paired": paired_differences(
-                scores[scores["week"] == 1], by, "method", REFERENCE, ["wis", "mae"]
-            ),
-        },
-        args.out,
+    metrics = ["mae", "wis", "false_decline_rate", "rows"]
+    summary, by_week_paired = compare(
+        scores, [*by, "week"], "method", [REFERENCE], metrics
     )
+    _, paired = compare(
+        scores[scores["week"] == 1], by, "method", [REFERENCE], metrics[:3]
+    )
+    tables = {
+        "scores": scores,
+        "summary": summary,
+        "paired": paired,
+        "by_week_paired": by_week_paired,
+    }
+    write_tables(tables, args.out)
 
 
 def run_corrections(

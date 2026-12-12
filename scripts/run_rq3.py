@@ -11,14 +11,14 @@ import pandas as pd
 
 from outbreak.config import ForecastConfig, check_unseen
 from outbreak.dqn import DQNPolicy
-from outbreak.metrics import mean_with_ci, paired_differences
 from outbreak.network import prepare_world
 from outbreak.policies import RULES, Policy, make_rule
 from outbreak.scenarios import Scenario, load_scenario
 from outbreak.simulate import simulate, trace_scores
-from scripts.common import log, parse_args, run_jobs, write_tables
+from scripts.common import compare, log, parse_args, run_jobs, write_tables
 
 UNLIMITED = "unlimited"
+REFERENCE = "max_age"
 METHODS = ["ar", "staleness_sms"]
 METRICS = [
     "aoi_mean",
@@ -54,28 +54,21 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     per_run = pd.DataFrame([scores for scores, _ in outputs])
     by_policy = pool_training_runs(per_run)
-    dqns = sorted(
-        name for name in by_policy["policy"].unique() if name.startswith("dqn_")
+    dqns = [name for name in by_policy["policy"].unique() if name.startswith("dqn_")]
+    summary, paired = compare(
+        by_policy, ["setup"], "policy", [REFERENCE, *dqns], METRICS
     )
-    paired = [
-        paired_differences(
-            by_policy[by_policy["policy"].isin([dqn, *RULES])],
-            ["setup"],
-            "policy",
-            dqn,
-            METRICS,
-        )
-        for dqn in dqns
-    ]
     tables = {
         "per_run": per_run,
-        "summary": mean_with_ci(by_policy, ["setup", "policy"], METRICS),
-        "rises": pd.concat([rises for _, rises in outputs], ignore_index=True),
+        "summary": summary,
+        "paired": paired,
+        "rises": pd.concat([rises for _, rises in outputs]),
     }
     if dqns:
-        single_runs = per_run[per_run["policy"].str.startswith("dqn_")]
-        tables["dqn_runs"] = mean_with_ci(single_runs, ["setup", "policy"], METRICS)
-        tables["paired"] = pd.concat(paired, ignore_index=True)
+        single_runs = per_run[per_run["policy"].str.startswith(("dqn_", REFERENCE))]
+        tables["dqn_runs"], tables["dqn_runs_paired"] = compare(
+            single_runs, ["setup"], "policy", [REFERENCE], METRICS
+        )
     write_tables(tables, args.out)
 
 
