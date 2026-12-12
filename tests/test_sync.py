@@ -11,7 +11,14 @@ NONE, PHONE, NET = Level.NONE, Level.SMS, Level.INTERNET
 
 
 def _one_zone(
-    setup, levels, cases, hub_up=True, server_up=True, short=False, **scenario
+    setup,
+    levels,
+    cases,
+    hub_up=True,
+    server_up=True,
+    short=False,
+    lost=False,
+    **scenario,
 ):
     """Run one zone through a hand-written schedule; returns the simulator and its daily data age."""
     dates = pd.date_range("2020-01-01", periods=len(levels))
@@ -27,6 +34,7 @@ def _one_zone(
             short_session=pd.DataFrame({"A": short}, index=dates),
             hub_up=pd.DataFrame({"H": hub_up}, index=dates),
             server_up=pd.Series(server_up, index=dates),
+            sms_lost=pd.DataFrame({"A": lost}, index=dates),
         ),
         events=[],
     )
@@ -95,6 +103,21 @@ def test_a_text_is_spread_over_its_days_until_full_records_replace_it():
 def test_each_text_reports_only_the_cases_since_the_previous_one():
     sim, _ = _one_zone("sms", [PHONE, NONE, PHONE, PHONE], [4, 1, 3, 0])
     assert sim.known[:, 0].tolist() == [4, 2, 2, 0]
+
+
+def test_the_text_after_a_lost_one_covers_its_days_too():
+    sim, ages = _one_zone("sms", [PHONE] * 3, [4, 2, 0], lost=[False, True, False])
+    assert sim.known[:, 0].tolist() == [4, 1, 1]
+    assert ages == [0, 1, 0]
+
+
+def test_losing_every_text_is_the_same_as_having_no_sms(outbreak_csv):
+    world = prepare_world(_scenario(outbreak_csv, sms_loss_prob=1.0), "sms", 0)
+    sms, direct = SyncSimulator(world, "sms"), SyncSimulator(world, "direct")
+    while not sms.done:
+        sms.step()
+        direct.step()
+    np.testing.assert_array_equal(sms.known, direct.known)
 
 
 def test_the_hub_takes_internet_only_and_forwards_after_the_lag():

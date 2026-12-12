@@ -138,3 +138,18 @@ def test_every_setup_faces_the_same_network(outbreak_csv):
     pd.testing.assert_frame_equal(direct.reported, relay.reported)
     other = prepare_world(scenario, "direct", 4)
     assert not direct.schedule.levels.equals(other.schedule.levels)
+
+
+def test_sms_loss_leaves_every_other_draw_alone(outbreak_csv):
+    safe, lossy = (
+        prepare_world(
+            Scenario(name="test", data_path=outbreak_csv, sms_loss_prob=chance),
+            "sms",
+            3,
+        )
+        for chance in (0.0, 0.3)
+    )
+    assert not safe.schedule.sms_lost.any(axis=None)
+    assert 0.2 < lossy.schedule.sms_lost.to_numpy().mean() < 0.4
+    pd.testing.assert_frame_equal(safe.schedule.levels, lossy.schedule.levels)
+    pd.testing.assert_frame_equal(safe.reported, lossy.reported)

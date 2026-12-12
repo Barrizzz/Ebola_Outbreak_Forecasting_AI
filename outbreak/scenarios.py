@@ -69,6 +69,7 @@ class Scenario:
     short_session_days: int = 3  # days of records a short session can push
     hub_link_prob: float = 0.9  # daily probability a relay hub can reach the server
     hub_lag_days: int = 1  # days a hub holds a batch before forwarding it
+    sms_loss_prob: float = 0.0  # chance a text never reaches the office
     data_path: Path = DEFAULT_DATA
     provinces: tuple[str, ...] = ("North Kivu", "Ituri", "South Kivu")
 
@@ -100,6 +101,8 @@ class Scenario:
             raise ValueError(
                 "short_session_prob and hub_link_prob must be between 0 and 1"
             )
+        if not 0.0 <= self.sms_loss_prob <= 1.0:
+            raise ValueError("sms_loss_prob must be between 0 and 1")
         if self.short_session_days < 1 or self.hub_lag_days < 0:
             raise ValueError("short_session_days must be >= 1 and hub_lag_days >= 0")
         if self.delay_mean < 0 or self.delay_dispersion <= 0:
@@ -190,6 +193,7 @@ def load_scenario(path: Path) -> Scenario:
         ),
         hub_link_prob=float(network.get("hub_link_prob", Scenario.hub_link_prob)),
         hub_lag_days=int(network.get("hub_lag_days", Scenario.hub_lag_days)),
+        sms_loss_prob=float(network.get("sms_loss_prob", Scenario.sms_loss_prob)),
         data_path=Path(data["path"]) if "path" in data else DEFAULT_DATA,
         provinces=tuple(data.get("provinces", Scenario.provinces)),
     )
