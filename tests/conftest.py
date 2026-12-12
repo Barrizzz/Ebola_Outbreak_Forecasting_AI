@@ -50,7 +50,7 @@ def simulation_csv(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def outbreak_csv(tmp_path: Path) -> Path:
-    """Four zones in two provinces over 70 days, with bursts, so budgets and hubs matter."""
+    """Four zones in two provinces over 70 days, with bursts, so capacity and hubs matter."""
     dates = pd.date_range("2020-01-01", periods=70).strftime("%Y-%m-%d")
     daily = {
         ("North Kivu", "Alpha"): lambda day: (

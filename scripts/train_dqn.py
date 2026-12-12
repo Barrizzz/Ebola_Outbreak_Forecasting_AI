@@ -17,10 +17,12 @@ from scripts.common import parse_args, run_jobs, write_tables
 def main(argv: Sequence[str] | None = None) -> None:
     args, config = parse_args("Train the DQN sync policy (RQ3).", "dqn", argv, _options)
     scenario = load_scenario(config.policy_scenario)
-    budget = args.budget or config.budget
+    daily_capacity = args.daily_capacity or config.daily_capacity
     jobs = [
         (
-            TrainingRun(scenario, config.setups, reward, budget, run, config.dqn),
+            TrainingRun(
+                scenario, config.setups, reward, daily_capacity, run, config.dqn
+            ),
             args.models,
         )
         for reward, run in product("AB", range(config.dqn.runs))
@@ -31,7 +33,7 @@ def main(argv: Sequence[str] | None = None) -> None:
 
 
 def _options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--budget", type=int, help="default: the config's budget")
+    parser.add_argument("--daily-capacity", type=int, help="default: the config's")
     parser.add_argument("--models", type=Path, default=Path("models"))
 
 

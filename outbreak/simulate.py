@@ -63,10 +63,10 @@ def simulate(
     methods: Iterable[str],
     config: ForecastConfig,
     policy: Policy | None = None,
-    budget: int | None = None,
+    daily_capacity: int | None = None,
 ) -> Trace:
     """Run the whole outbreak; without a policy every zone syncs whenever it can."""
-    sim = SyncSimulator(world, setup, budget)
+    sim = SyncSimulator(world, setup, daily_capacity)
     shape = (sim.days, sim.n_zones)
     last_origin = sim.days - 7 * config.horizon_weeks - 1
     forecasters = {name: ARForecaster(METHODS[name], config) for name in methods}

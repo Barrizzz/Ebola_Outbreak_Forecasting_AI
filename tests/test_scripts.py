@@ -21,7 +21,7 @@ def small_config(outbreak_csv, tmp_path):
         "scenarios": [str(scenario)],
         "policy_scenario": str(scenario),
         "setups": ["direct", "sms"],
-        "budget": 1,
+        "daily_capacity": 1,
     }
     raw["dqn"] |= {"runs": 1, "episodes": 2, "train_seeds": [100]}
     path = tmp_path / "experiments.json"

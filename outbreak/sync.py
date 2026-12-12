@@ -41,7 +41,7 @@ class Observation:
     server_up: bool
     tree: bool
     has_sms: bool
-    budget: int | None
+    daily_capacity: int | None
 
 
 class HubBatch(NamedTuple):
@@ -54,19 +54,22 @@ class HubBatch(NamedTuple):
 class SyncSimulator:
     """The office's copy of the outbreak under one setup.
 
-    With a budget, at most that many zones sync per day and a policy must choose
-    them; without one, every zone uses whatever its connection allows.
+    `daily_capacity` is how many zones' reports the office can fully process in a day
+    (staff time and airtime, not bandwidth); a policy chooses which. With None, every
+    zone uses whatever its connection allows.
     """
 
-    def __init__(self, world: World, setup: str, budget: int | None = None) -> None:
+    def __init__(
+        self, world: World, setup: str, daily_capacity: int | None = None
+    ) -> None:
         if setup not in SETUPS:
             raise ValueError(
                 f"Unknown setup {setup!r}; expected one of {sorted(SETUPS)}"
             )
-        if budget is not None and budget < 1:
-            raise ValueError("budget must be at least 1, or None for no limit")
+        if daily_capacity is not None and daily_capacity < 1:
+            raise ValueError("daily_capacity must be at least 1, or None for no limit")
         self.tree, self.has_sms = SETUPS[setup]
-        self.budget = budget
+        self.daily_capacity = daily_capacity
         self.zones = list(world.zones)
         schedule = world.schedule
         self.reported = world.reported[self.zones].to_numpy(dtype=float)
@@ -138,11 +141,11 @@ class SyncSimulator:
             server_up=up,
             tree=self.tree,
             has_sms=self.has_sms,
-            budget=self.budget,
+            daily_capacity=self.daily_capacity,
         )
 
     def step(self, actions: np.ndarray | None = None) -> None:
-        """Simulate one day; `actions` holds SKIP, INTERNET or SMS per zone, None means no budget."""
+        """Simulate one day; `actions` holds SKIP, INTERNET or SMS per zone, None means no limit."""
         if self.done:
             raise RuntimeError("The outbreak is over")
         day = self.day = self.day + 1
@@ -199,9 +202,9 @@ class SyncSimulator:
         if actions.shape != (self.n_zones,):
             raise ValueError("actions needs one channel per zone")
         requested = int((actions != SKIP).sum())
-        if self.budget is not None and requested > self.budget:
+        if self.daily_capacity is not None and requested > self.daily_capacity:
             raise ValueError(
-                f"{requested} syncs requested but the budget is {self.budget}"
+                f"{requested} syncs requested but daily_capacity is {self.daily_capacity}"
             )
 
     def _send_records(self, zone: int, day: int) -> None:

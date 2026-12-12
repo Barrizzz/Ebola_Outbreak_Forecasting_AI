@@ -26,8 +26,8 @@ def _settings(**changes):
         "phone_only": [],
         "full": [],
         "events": [],
-        "policy": runner.NO_BUDGET,
-        "budget": 2,
+        "policy": runner.NO_LIMIT,
+        "daily_capacity": 2,
     }
     return {**settings, **changes}
 
@@ -134,13 +134,15 @@ def test_a_zones_history_lines_the_forecast_up_with_its_target(outbreak_csv):
 
 def test_rules_and_trained_models_are_offered():
     choices = runner.policy_choices()
-    assert choices[0] == runner.NO_BUDGET and "Rule: max_age" in choices
+    assert choices[0] == runner.NO_LIMIT and "Rule: max_age" in choices
     if any(runner.MODELS.glob("dqn_*.npz")):
         assert any(choice.startswith("DQN: ") for choice in choices)
 
 
-def test_a_policy_runs_under_the_budget(outbreak_csv):
-    result = runner.run(_settings(policy="Rule: max_age", budget=1), outbreak_csv)
+def test_a_policy_runs_under_the_daily_capacity(outbreak_csv):
+    result = runner.run(
+        _settings(policy="Rule: max_age", daily_capacity=1), outbreak_csv
+    )
     assert result.scores["syncs"] <= len(result.trace.dates)
 
 
@@ -165,7 +167,7 @@ def test_the_app_opens_and_reacts_to_the_sidebar():
     app.sidebar.selectbox[0].set_value("relay_sms")
     app.run()
     assert not app.exception
-    assert "budget 4/day" in app.subheader[0].value
+    assert "capacity 4/day" in app.subheader[0].value
 
 
 @pytest.mark.slow

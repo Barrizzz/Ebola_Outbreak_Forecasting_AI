@@ -11,7 +11,7 @@ from outbreak.sync import INTERNET, SKIP, SMS, Observation
 
 class Policy(Protocol):
     def act(self, observation: Observation) -> np.ndarray:
-        """Return SKIP, INTERNET or SMS for every zone, within the budget."""
+        """Return SKIP, INTERNET or SMS for every zone, at most daily_capacity of them not SKIP."""
         ...
 
 
@@ -19,7 +19,7 @@ def assign_slots(
     scores: np.ndarray,
     channels: np.ndarray,
     reachable: np.ndarray,
-    budget: int | None,
+    daily_capacity: int | None,
     tie_break: np.ndarray | None = None,
 ) -> np.ndarray:
     """Give the day's slots to the reachable zones with the highest scores.
@@ -30,7 +30,9 @@ def assign_slots(
     zones = scores.size
     ties = np.zeros(zones) if tie_break is None else tie_break
     order = np.lexsort((np.arange(zones), -ties, -scores))
-    chosen = order[reachable[order]][: zones if budget is None else budget]
+    chosen = order[reachable[order]][
+        : zones if daily_capacity is None else daily_capacity
+    ]
     actions = np.full(zones, SKIP)
     actions[chosen] = channels[chosen]
     return actions
@@ -42,7 +44,11 @@ def rank_and_sync(scores: np.ndarray, observation: Observation) -> np.ndarray:
     channels = np.where(feasible[:, INTERNET], INTERNET, SMS)
     reachable = feasible[:, INTERNET] | feasible[:, SMS]
     return assign_slots(
-        scores.astype(float), channels, reachable, observation.budget, observation.age
+        scores.astype(float),
+        channels,
+        reachable,
+        observation.daily_capacity,
+        observation.age,
     )
 
 

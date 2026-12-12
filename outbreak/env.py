@@ -28,15 +28,15 @@ class TrainingRun:
     scenario: Scenario
     setups: tuple[str, ...]
     reward: str  # "A": fresh data; "B": fresh data and a good forecast
-    budget: int
+    daily_capacity: int
     seed: int  # network initialisation and exploration
     config: DqnConfig
 
     def __post_init__(self) -> None:
         if self.reward not in ("A", "B"):
             raise ValueError("reward must be 'A' or 'B'")
-        if self.budget < 1:
-            raise ValueError("budget must be at least 1")
+        if self.daily_capacity < 1:
+            raise ValueError("daily_capacity must be at least 1")
 
 
 def freshness_reward(age: np.ndarray, true_change: np.ndarray) -> np.ndarray:
@@ -56,7 +56,7 @@ class SyncEnv:
     def __init__(
         self, world: World, setup: str, run: TrainingRun, forecaster: NegBinFit | None
     ) -> None:
-        self.sim = SyncSimulator(world, setup, run.budget)
+        self.sim = SyncSimulator(world, setup, run.daily_capacity)
         self.forecaster = forecaster
         self.error_weight = run.config.error_weight
         self.weekly_truth = rolling7(self.sim.truth)
@@ -85,24 +85,24 @@ class SyncEnv:
 
 
 class ReplayBuffer:
-    """Past days, stored with every zone together so learning targets respect the budget."""
+    """Past days, stored with every zone together so learning targets respect the daily limit."""
 
-    def __init__(self, capacity: int, zones: int) -> None:
+    def __init__(self, max_days: int, zones: int) -> None:
         self._days = Batch(
-            states=np.zeros((capacity, zones, FEATURES), dtype=np.float32),
-            actions=np.zeros((capacity, zones), dtype=int),
-            rewards=np.zeros((capacity, zones), dtype=np.float32),
-            next_states=np.zeros((capacity, zones, FEATURES), dtype=np.float32),
-            next_feasible=np.zeros((capacity, zones, ACTIONS), dtype=bool),
-            done=np.zeros(capacity, dtype=np.float32),
+            states=np.zeros((max_days, zones, FEATURES), dtype=np.float32),
+            actions=np.zeros((max_days, zones), dtype=int),
+            rewards=np.zeros((max_days, zones), dtype=np.float32),
+            next_states=np.zeros((max_days, zones, FEATURES), dtype=np.float32),
+            next_feasible=np.zeros((max_days, zones, ACTIONS), dtype=bool),
+            done=np.zeros(max_days, dtype=np.float32),
         )
-        self.capacity, self.size, self._next = capacity, 0, 0
+        self.max_days, self.size, self._next = max_days, 0, 0
 
     def add(self, day: Batch) -> None:
         for stored, value in zip(self._days, day):
             stored[self._next] = value
-        self._next = (self._next + 1) % self.capacity
-        self.size = min(self.size + 1, self.capacity)
+        self._next = (self._next + 1) % self.max_days
+        self.size = min(self.size + 1, self.max_days)
 
     def sample(self, rng: np.random.Generator, days: int) -> Batch:
         index = rng.integers(0, self.size, days)
@@ -147,7 +147,7 @@ def train_dqn(run: TrainingRun) -> tuple[DQNPolicy, pd.DataFrame]:
             {
                 "reward": run.reward,
                 "run": run.seed,
-                "budget": run.budget,
+                "daily_capacity": run.daily_capacity,
                 "episode": episode,
                 "setup": setup,
                 "train_seed": outage_seed,
@@ -188,7 +188,9 @@ def _train_episode(
         replay.add(day)
         if replay.size >= config.warmup_days:
             losses.append(
-                agent.learn(replay.sample(rng, config.batch_days), env.sim.budget)
+                agent.learn(
+                    replay.sample(rng, config.batch_days), env.sim.daily_capacity
+                )
             )
         observation, state = next_observation, next_state
     return {

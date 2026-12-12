@@ -183,14 +183,14 @@ policy = st.sidebar.selectbox(
     "Sync policy",
     runner.policy_choices(),
     index=0,
-    help="With a budget the office can sync only a few zones a day. A fixed rule or the trained DQN picks which ones, and by internet or SMS.",
+    help="With a daily capacity the office can fully process only a few zones' reports a day. A fixed rule or the trained DQN picks which ones, and by internet or SMS.",
 )
-budget = st.sidebar.slider(
+daily_capacity = st.sidebar.slider(
     "Budget: zones synced per day",
     1,
     len(zone_hubs),
     min(4, len(zone_hubs)),
-    disabled=policy == runner.NO_BUDGET,
+    disabled=policy == runner.NO_LIMIT,
 )
 forecaster = st.sidebar.radio(
     "Forecaster shown", list(runner.FORECASTERS), format_func=runner.FORECASTERS.get
@@ -209,7 +209,7 @@ settings = {
     "full": full,
     "events": events.dropna(subset=["type", "start", "days"]).to_dict("records"),
     "policy": policy,
-    "budget": int(budget),
+    "daily_capacity": int(daily_capacity),
 }
 
 
@@ -236,7 +236,7 @@ scores = result.scores
 
 st.subheader(
     f"{runner.SETUPS[setup]}  ·  {policy}"
-    + (f"  ·  budget {budget}/day" if policy != runner.NO_BUDGET else "")
+    + (f"  ·  capacity {daily_capacity}/day" if policy != runner.NO_LIMIT else "")
 )
 columns = st.columns(5)
 columns[0].metric(
@@ -324,26 +324,26 @@ with compare_tab:
         "Run several versions on **exactly the same outages** (same seed and sidebar settings) and compare them. Each run takes a few seconds; finished runs are remembered."
     )
     left, right = st.columns(2)
-    if left.button("Compare the four setups (no budget)"):
+    if left.button("Compare the four setups (no daily limit)"):
         variants = [
             (
                 runner.SETUPS[name],
-                {**settings, "setup": name, "policy": runner.NO_BUDGET},
+                {**settings, "setup": name, "policy": runner.NO_LIMIT},
             )
             for name in ["ideal", "direct", "sms", "relay", "relay_sms"]
         ]
         st.session_state["compare"] = (
-            "Setups, no budget",
+            "Setups, no daily limit",
             compare_runs(variants, data_path, connectivity_bytes, forecaster),
         )
     if right.button(
-        f"Compare every sync policy ({runner.SETUPS[setup]}, budget {budget}/day)"
+        f"Compare every sync policy ({runner.SETUPS[setup]}, capacity {daily_capacity}/day)"
     ):
         variants = [
             (name, {**settings, "policy": name}) for name in runner.policy_choices()
         ]
         st.session_state["compare"] = (
-            f"Sync policies, {runner.SETUPS[setup]}, budget {budget}/day",
+            f"Sync policies, {runner.SETUPS[setup]}, capacity {daily_capacity}/day",
             compare_runs(variants, data_path, connectivity_bytes, forecaster),
         )
     if "compare" in st.session_state:

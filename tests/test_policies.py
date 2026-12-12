@@ -6,7 +6,7 @@ from outbreak.policies import RULES, FixedRotation, make_rule, rank_and_sync
 from outbreak.sync import INTERNET, SKIP, SMS, Observation
 
 
-def observe(age, last7=None, prev7=None, level=None, budget=2, has_sms=True):
+def observe(age, last7=None, prev7=None, level=None, daily_capacity=2, has_sms=True):
     zones = len(age)
     level = np.full(zones, Level.INTERNET) if level is None else np.asarray(level)
     return Observation(
@@ -23,7 +23,7 @@ def observe(age, last7=None, prev7=None, level=None, budget=2, has_sms=True):
         server_up=True,
         tree=False,
         has_sms=has_sms,
-        budget=budget,
+        daily_capacity=daily_capacity,
     )
 
 
@@ -41,19 +41,20 @@ def test_slots_go_to_the_top_reachable_zones():
     ("rule", "zone"), [("max_age", 0), ("most_cases", 1), ("age_x_change", 2)]
 )
 def test_the_rules_pick_what_they_say(rule, zone):
-    seen = observe([6, 2, 4], last7=[10, 50, 20], prev7=[8, 45, 10], budget=1)
+    seen = observe([6, 2, 4], last7=[10, 50, 20], prev7=[8, 45, 10], daily_capacity=1)
     assert np.flatnonzero(make_rule(rule).act(seen)).tolist() == [zone]
 
 
 def test_fixed_rotation_serves_every_zone_in_turn():
     rule = FixedRotation()
     served = [
-        int(np.flatnonzero(rule.act(observe([0] * 4, budget=1)))[0]) for _ in range(5)
+        int(np.flatnonzero(rule.act(observe([0] * 4, daily_capacity=1)))[0])
+        for _ in range(5)
     ]
     assert served == [0, 1, 2, 3, 0]
 
 
 @pytest.mark.parametrize("name", sorted(RULES))
-def test_every_rule_fills_but_never_exceeds_the_budget(name):
-    actions = make_rule(name).act(observe(range(6), last7=range(6), budget=3))
+def test_every_rule_fills_but_never_exceeds_the_daily_capacity(name):
+    actions = make_rule(name).act(observe(range(6), last7=range(6), daily_capacity=3))
     assert (actions != SKIP).sum() == 3
