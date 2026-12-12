@@ -104,7 +104,7 @@ def draw_setups(summary: pd.DataFrame) -> Figure:
     metrics = {
         "aoi_mean": "Data age (AoI), days",
         "wis": "Forecast error, WIS (1 week)",
-        "detection_delay_mean": "Detection delay, days",
+        "detection_delay_capped": "Detection delay, days (missed = 28)",
     }
     rows = {
         name: part.set_index("setup")
@@ -119,7 +119,7 @@ def draw_policies(summary: pd.DataFrame) -> Figure:
     """RQ3: one row of bars per setup, one column per metric."""
     metrics = {
         "wis_staleness_sms": "WIS (1 week)",
-        "detection_delay_mean": "Detection delay, days",
+        "detection_delay_capped": "Detection delay, days (missed = 28)",
         "aoi_mean": "Data age, days",
     }
     rows = {
