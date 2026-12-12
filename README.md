@@ -16,6 +16,10 @@ code measures what the office loses: data age, forecast error and rises seen lat
 
 ## Run
 
+To see the whole study in one place, open `notebooks/pipeline.ipynb`. It runs the same code
+as the scripts and reads their tables. `notebooks/preprocess.ipynb` shows how the raw file
+becomes daily counts.
+
 From the repo root, with the environment active:
 
 | Experiment | Command | Output |
@@ -27,6 +31,8 @@ From the repo root, with the environment active:
 | RQ3 at several capacities | `python -m scripts.run_capacity_sweep` | `results/capacity_sweep/` |
 | RQ1 with 30% of texts lost | `python -m scripts.run_rq1 --config config/sms_loss.json --out results/sms_loss` | `results/sms_loss/` |
 | RQ3 with one count per day in each text | `python -m scripts.run_rq3 --config config/sms_daily.json --out results/sms_daily` | `results/sms_daily/` |
+| RQ3 with daily counts, at several capacities | `python -m scripts.run_capacity_sweep --config config/sms_daily.json --out results/sms_daily_sweep` | `results/sms_daily_sweep/` |
+| Which zones each policy keeps fresh | `python -m scripts.explain_policies` | `results/rq3_focus/` |
 | Figures | `python -m scripts.make_figures` | `results/figures/` |
 | Dashboard | `streamlit run app/main.py` | browser |
 
@@ -40,6 +46,7 @@ capacity is `daily_capacity` in the config; `--daily-capacity 8` trains and test
 |---|---|
 | `config/` | `experiments.json` (seeds, horizons, DQN settings) and the outage scenarios |
 | `outbreak/` | `network` (outages), `sync` (moving data), `forecast`, `policies`, `dqn`, `env` (training), `simulate` (daily loop), `metrics` |
+| `notebooks/` | The study step by step, from the raw file to the answers |
 | `data/raw/` | Case counts per health zone, from the Humanitarian Data Exchange |
 | `tests/` | `pytest`; `tests/golden/` holds reference results for `python -m scripts.check_golden` |
 

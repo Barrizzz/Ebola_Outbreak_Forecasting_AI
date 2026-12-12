@@ -5,7 +5,14 @@ import pytest
 
 from outbreak.config import DEFAULT_CONFIG
 from outbreak.metrics import ci95_half_width
-from scripts import run_capacity_sweep, run_rq1, run_rq2, run_rq3, train_dqn
+from scripts import (
+    explain_policies,
+    run_capacity_sweep,
+    run_rq1,
+    run_rq2,
+    run_rq3,
+    train_dqn,
+)
 
 
 @pytest.fixture
@@ -110,3 +117,13 @@ def test_rq3_trains_then_compares(small_config, tmp_path):
     assert set(tables["paired"]["vs"]) == {"max_age", "dqn_A", "dqn_B"}
     with pytest.raises(ValueError, match="used to train"):
         _main(run_rq3, small_config, tmp_path / "rq3", *models, "--seeds", "100")
+
+
+def test_the_focus_table_splits_age_by_moving_zones(small_config, tmp_path):
+    models = ["--models", str(tmp_path / "none")]
+    tables = _main(explain_policies, small_config, tmp_path / "focus", *models)
+    summary = tables["summary"].set_index(["setup", "policy"])
+    assert (summary.loc["direct", "sms_share_of_syncs"] == 0).all()
+    assert summary.loc[("sms", "max_age_sms"), "sms_share_of_syncs"] > 0
+    ages = summary[["age_moving_zones", "age_other_zones"]]
+    assert ages.notna().all(axis=None) and (ages >= 0).all(axis=None)
