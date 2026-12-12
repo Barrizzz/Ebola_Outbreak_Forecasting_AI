@@ -84,6 +84,7 @@ class SyncSimulator:
         self.server_up = schedule.server_up.to_numpy(dtype=bool)
         self.sms_lost = schedule.sms_lost[self.zones].to_numpy(dtype=bool)
         self.short_days = world.scenario.short_session_days
+        self.sms_daily_counts = world.scenario.sms_daily_counts
         self.lag_days = world.scenario.hub_lag_days
         self.days, self.n_zones = self.reported.shape
 
@@ -245,11 +246,13 @@ class SyncSimulator:
         start = max(self.unsent_from[zone], self.sms_until[zone])
         if start > day:
             return
-        # The text carries only a total, so the office spreads it over the days it covers
-        days = day + 1 - start
-        total = self.reported[start : day + 1, zone].sum()
-        cumulative = np.rint(total * np.arange(days + 1) / days)
-        self.known[start : day + 1, zone] = np.diff(cumulative)
+        counts = self.reported[start : day + 1, zone]
+        if not self.sms_daily_counts:
+            # With only a total, the office spreads it over the days it covers
+            days = counts.size
+            cumulative = np.rint(counts.sum() * np.arange(days + 1) / days)
+            counts = np.diff(cumulative)
+        self.known[start : day + 1, zone] = counts
         self.covered[start : day + 1, zone] = True
         self.sms_until[zone] = day + 1
         self.as_of[zone] = day

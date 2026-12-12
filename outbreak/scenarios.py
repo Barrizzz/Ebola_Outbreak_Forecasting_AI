@@ -70,6 +70,7 @@ class Scenario:
     hub_link_prob: float = 0.9  # daily probability a relay hub can reach the server
     hub_lag_days: int = 1  # days a hub holds a batch before forwarding it
     sms_loss_prob: float = 0.0  # chance a text never reaches the office
+    sms_daily_counts: bool = False  # a text lists every day, not just one total
     data_path: Path = DEFAULT_DATA
     provinces: tuple[str, ...] = ("North Kivu", "Ituri", "South Kivu")
 
@@ -194,6 +195,9 @@ def load_scenario(path: Path) -> Scenario:
         hub_link_prob=float(network.get("hub_link_prob", Scenario.hub_link_prob)),
         hub_lag_days=int(network.get("hub_lag_days", Scenario.hub_lag_days)),
         sms_loss_prob=float(network.get("sms_loss_prob", Scenario.sms_loss_prob)),
+        sms_daily_counts=bool(
+            network.get("sms_daily_counts", Scenario.sms_daily_counts)
+        ),
         data_path=Path(data["path"]) if "path" in data else DEFAULT_DATA,
         provinces=tuple(data.get("provinces", Scenario.provinces)),
     )
