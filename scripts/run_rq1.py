@@ -22,6 +22,7 @@ HEADLINE = [
     "wis",
     "false_decline_rate",
     "detection_delay_mean",
+    "detection_delay_capped",
     "detected_within_7_days",
     "missed_rises",
 ]
