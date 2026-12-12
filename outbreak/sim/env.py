@@ -90,6 +90,7 @@ class SyncEnv:
         self.node_from = np.zeros(zones, dtype=int)  # first day the zone has not handed over yet
         self.full_until = np.zeros(zones, dtype=int)  # the office has full records for days before this
         self.sms_until = np.zeros(zones, dtype=int)  # the office has SMS estimates for days before this
+        self.covered = np.zeros((days + 1, zones), dtype=bool)  # days the office holds in full or by SMS
         self.known = np.zeros((days, zones))  # the office's daily counts: full records + SMS estimates
         self.full = np.zeros((days, zones))  # full records only
         self.as_of = np.zeros(zones, dtype=int)  # day the newest data of any kind was current
@@ -188,7 +189,9 @@ class SyncEnv:
     # The first day the office does NOT have data for, per zone, in one view:
     # "full" counts full records only, "all" also counts SMS estimates.
     def complete_until(self, view: str) -> np.ndarray:
-        return self.full_until.copy() if view == "full" else np.maximum(self.full_until, self.sms_until)
+        # An SMS can overtake full records still waiting at a hub, so the newest
+        # day held does not mean every earlier day is held
+        return self.full_until.copy() if view == "full" else np.argmin(self.covered, axis=0)
 
     def matrix(self, view: str) -> np.ndarray:
         return self.full if view == "full" else self.known
@@ -198,6 +201,7 @@ class SyncEnv:
     def _ingest(self, zone: int, start: int, stop: int, as_of: int) -> None:
         self.known[start:stop, zone] = self.reported[start:stop, zone]
         self.full[start:stop, zone] = self.reported[start:stop, zone]
+        self.covered[start:stop, zone] = True
         self.full_until[zone] = max(self.full_until[zone], stop)
         self.as_of[zone] = max(self.as_of[zone], as_of)
         self.as_of_full[zone] = max(self.as_of_full[zone], as_of)
@@ -227,6 +231,7 @@ class SyncEnv:
         total = self.reported[start : day + 1, zone].sum()
         cumulative = np.rint(total * np.arange(days + 1) / days)
         self.known[start : day + 1, zone] = np.diff(cumulative)
+        self.covered[start : day + 1, zone] = True
         self.sms_until[zone] = day + 1
         self.as_of[zone] = max(self.as_of[zone], day)
         self.ever[zone] = True
