@@ -137,7 +137,7 @@ def test_a_saved_policy_acts_the_same_after_loading(tmp_path):
 
 
 def test_the_stored_checkpoints_load():
-    checkpoints = sorted((ROOT / "models").glob("dqn_*.npz"))
+    checkpoints = sorted((ROOT / "models" / "capacity_4").glob("dqn_*.npz"))
     assert len(checkpoints) == 6
     for path in checkpoints:
         assert (DQNPolicy.load(path).act(observe([5, 1, 8, 2])) != SKIP).sum() <= 2

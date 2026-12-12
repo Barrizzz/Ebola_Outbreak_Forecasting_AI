@@ -11,23 +11,24 @@ import pandas as pd
 
 from outbreak.env import TrainingRun, train_dqn
 from outbreak.scenarios import load_scenario
-from scripts.common import parse_args, run_jobs, write_tables
+from scripts.common import models_for, parse_args, run_jobs, write_tables
 
 
 def main(argv: Sequence[str] | None = None) -> None:
     args, config = parse_args("Train the DQN sync policy (RQ3).", "dqn", argv, _options)
     scenario = load_scenario(config.policy_scenario)
     daily_capacity = args.daily_capacity or config.daily_capacity
+    models = models_for(args.models, daily_capacity)
     jobs = [
         (
             TrainingRun(
                 scenario, config.setups, reward, daily_capacity, run, config.dqn
             ),
-            args.models,
+            models,
         )
         for reward, run in product("AB", range(config.dqn.runs))
     ]
-    args.models.mkdir(parents=True, exist_ok=True)
+    models.mkdir(parents=True, exist_ok=True)
     logs = run_jobs(train_and_save, jobs, args.workers)
     write_tables({"training_log": pd.concat(logs, ignore_index=True)}, args.out)
 

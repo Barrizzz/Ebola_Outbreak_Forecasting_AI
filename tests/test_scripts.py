@@ -5,7 +5,7 @@ import pytest
 
 from outbreak.config import DEFAULT_CONFIG
 from outbreak.metrics import ci95_half_width
-from scripts import run_rq1, run_rq2, run_rq3, train_dqn
+from scripts import run_capacity_sweep, run_rq1, run_rq2, run_rq3, train_dqn
 
 
 @pytest.fixture
@@ -83,6 +83,21 @@ def test_rq2_tables(small_config, tmp_path):
     tables = _main(run_rq2, small_config, tmp_path / "rq2")
     assert set(tables) == {"scores", "summary", "paired", "by_week_paired"}
     assert set(tables["summary"].query("subset == 'all'")["seeds"]) == {2}
+
+
+def test_the_sweep_compares_every_capacity_with_max_age(small_config, tmp_path):
+    options = ["--models", str(tmp_path / "none"), "--capacities", "1", "4"]
+    tables = _main(run_capacity_sweep, small_config, tmp_path / "sweep", *options)
+    sweep = tables["capacity_sweep"]
+    assert not sweep.duplicated(["setup", "daily_capacity", "policy", "metric"]).any()
+    assert sweep.query("policy == 'unlimited'")["daily_capacity"].isna().all()
+    ages = sweep.query("metric == 'aoi_mean' and setup == 'direct'")
+    ages = ages.set_index(["policy", "daily_capacity"])["mean"]
+    # Four slots for four zones is the same as no limit
+    assert ages["max_age", 4] == pytest.approx(ages["unlimited"].iloc[0])
+    assert ages["max_age", 1] > ages["max_age", 4]
+    gaps = sweep.query("policy == 'max_weight'")
+    assert gaps["vs_max_age"].notna().any() and gaps["vs_max_age_ci95"].notna().any()
 
 
 def test_rq3_trains_then_compares(small_config, tmp_path):

@@ -38,6 +38,13 @@ POLICY_ORDER = [
     "dqn_A",
     "dqn_B",
 ]
+SWEEP_STYLE = {  # one colour per family; line and marker tell its members apart
+    "max_age": (BLUE, "-", "o"),
+    "max_age_sms": (BLUE, ":", "s"),
+    "max_weight": ("#00b894", "-", "^"),
+    "dqn_A": (ORANGE, "-", "D"),
+    "dqn_B": (ORANGE, ":", "v"),
+}
 CORRECTION_ORDER = [
     "staleness_sms",
     "no_correction",
@@ -172,6 +179,71 @@ def draw_corrections(paired: pd.DataFrame) -> Figure:
     )
 
 
+def draw_capacity_sweep(sweep: pd.DataFrame) -> Figure:
+    """WIS and detection delay against daily capacity, one line per policy."""
+    metrics = {
+        "wis_staleness_sms": "WIS (1 week)",
+        "detection_delay_capped": "Detection delay, days\n(missed rise = 28)",
+    }
+    setups = [setup for setup in SETUP_LABEL if setup in set(sweep["setup"])]
+    fig, axes = plt.subplots(
+        2, len(setups), figsize=(11, 5), squeeze=False, sharex=True, sharey="row"
+    )
+    for (metric, setup), part in sweep.groupby(["metric", "setup"]):
+        if metric not in metrics:
+            continue
+        ax = axes[list(metrics).index(metric), setups.index(setup)]
+        _draw_sweep_lines(ax, part.set_index("policy"), has_sms="sms" in setup)
+        capacities = sorted(part["daily_capacity"].dropna())
+        ax.set_xscale("log", base=2)
+        ax.set_xticks(capacities, [f"{capacity:.0f}" for capacity in capacities])
+        ax.minorticks_off()
+        ax.grid(axis="y", color=GRID)
+    for ax, setup in zip(axes[0], setups):
+        ax.set_title(SETUP_LABEL[setup])
+    for ax, label in zip(axes[:, 0], metrics.values()):
+        ax.set_ylabel(label)
+    fig.supxlabel("daily capacity (zones synced per day)", color=MUTED, fontsize=9)
+    entries = {}
+    for ax in axes[0]:
+        entries |= dict(zip(*ax.get_legend_handles_labels()[::-1]))
+    fig.legend(
+        entries.values(),
+        entries,
+        loc="upper center",
+        bbox_to_anchor=(0.5, 0.95),
+        ncols=len(entries),
+        frameon=False,
+    )
+    title = f"RQ3: policies by daily capacity (mean of {seeds_label(sweep)}, 95% CI)"
+    fig.suptitle(title, x=0.01, ha="left", color=TEXT)
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    return fig
+
+
+def _draw_sweep_lines(ax: Axes, part: pd.DataFrame, has_sms: bool) -> None:
+    ax.axhline(
+        part.loc["unlimited", "mean"], color=GRAY, linestyle="--", label="unlimited"
+    )
+    for policy, (color, linestyle, marker) in SWEEP_STYLE.items():
+        # Without SMS, texting first changes nothing and the line would hide max_age
+        if policy not in part.index or (policy == "max_age_sms" and not has_sms):
+            continue
+        line = part.loc[[policy]].sort_values("daily_capacity")
+        ax.errorbar(
+            line["daily_capacity"],
+            line["mean"],
+            yerr=line["ci95"],
+            color=color,
+            linestyle=linestyle,
+            marker=marker,
+            markersize=5,
+            linewidth=2,
+            elinewidth=1,
+            label=policy,
+        )
+
+
 def draw_training(training_log: pd.DataFrame) -> Figure:
     """Learning curves of both rewards: the mean over training runs, and their range."""
     fig, axes = plt.subplots(1, 2, figsize=(10, 3))
@@ -202,6 +274,7 @@ FIGURES = {
     "rq1_setups": ("rq1/summary.csv", draw_setups),
     "rq2_corrections": ("rq2/paired.csv", draw_corrections),
     "rq3_policies": ("rq3/summary.csv", draw_policies),
+    "rq3_capacity": ("capacity_sweep/capacity_sweep.csv", draw_capacity_sweep),
     "rq3_training": ("dqn/training_log.csv", draw_training),
 }
 

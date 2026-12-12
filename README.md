@@ -24,11 +24,14 @@ From the repo root, with the environment active:
 | RQ2 | `python -m scripts.run_rq2` | `results/rq2/` |
 | RQ3 training | `python -m scripts.train_dqn` | `models/`, `results/dqn/` |
 | RQ3 | `python -m scripts.run_rq3` | `results/rq3/` |
+| RQ3 at several capacities | `python -m scripts.run_capacity_sweep` | `results/capacity_sweep/` |
+| RQ1 with 30% of texts lost | `python -m scripts.run_rq1 --config config/sms_loss.json --out results/sms_loss` | `results/sms_loss/` |
 | Figures | `python -m scripts.make_figures` | `results/figures/` |
 | Dashboard | `streamlit run app/main.py` | browser |
 
 Each experiment takes `--seeds 0 1 2`, `--out FOLDER`, `--workers N` and `--config FILE`.
-RQ3 uses the trained checkpoints in `models/`, so training is optional.
+RQ3 uses the trained checkpoints in `models/`, so training is optional. The office's daily
+capacity is `daily_capacity` in the config; `--daily-capacity 8` trains and tests at another.
 
 ## Where things are
 
