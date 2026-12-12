@@ -45,7 +45,8 @@
     "short_session_days": 3,
     "hub_link_prob": 0.9,
     "hub_lag_days": 1,
-    "sms_loss_prob": 0
+    "sms_loss_prob": 0,
+    "sms_daily_counts": false
   },
   "reporting_delay": {
     "mean": 3.0,

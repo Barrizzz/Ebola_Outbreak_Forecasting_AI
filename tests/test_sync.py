@@ -120,6 +120,14 @@ def test_losing_every_text_is_the_same_as_having_no_sms(outbreak_csv):
     np.testing.assert_array_equal(sms.known, direct.known)
 
 
+def test_a_text_with_daily_counts_keeps_the_day_of_each_case():
+    levels, cases = [NONE, NONE, PHONE], [0, 1, 5]
+    total, _ = _one_zone("sms", levels, cases)
+    daily, _ = _one_zone("sms", levels, cases, sms_daily_counts=True)
+    assert total.known[:, 0].tolist() == [2, 2, 2]
+    assert daily.known[:, 0].tolist() == cases
+
+
 def test_the_hub_takes_internet_only_and_forwards_after_the_lag():
     sim, ages = _one_zone("relay", [PHONE, NET, NONE], [4, 1, 0], hub_lag_days=1)
     assert sim.known[:, 0].tolist() == [4, 1, 0]

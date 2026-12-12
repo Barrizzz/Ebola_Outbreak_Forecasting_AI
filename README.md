@@ -26,6 +26,7 @@ From the repo root, with the environment active:
 | RQ3 | `python -m scripts.run_rq3` | `results/rq3/` |
 | RQ3 at several capacities | `python -m scripts.run_capacity_sweep` | `results/capacity_sweep/` |
 | RQ1 with 30% of texts lost | `python -m scripts.run_rq1 --config config/sms_loss.json --out results/sms_loss` | `results/sms_loss/` |
+| RQ3 with one count per day in each text | `python -m scripts.run_rq3 --config config/sms_daily.json --out results/sms_daily` | `results/sms_daily/` |
 | Figures | `python -m scripts.make_figures` | `results/figures/` |
 | Dashboard | `streamlit run app/main.py` | browser |
 

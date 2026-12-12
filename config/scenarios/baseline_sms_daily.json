@@ -1,0 +1,78 @@
+{
+  "name": "baseline_sms_daily",
+  "description": "As baseline, but a text lists one count per day instead of one total for all the days it covers.",
+  "connectivity": {
+    "default": {
+      "internet": [
+        0.3,
+        0.9
+      ],
+      "phone_signal": [
+        0.4,
+        0.8
+      ]
+    },
+    "areas": {
+      "beni_region": [
+        "Beni",
+        "Kalunguta",
+        "Mabalako",
+        "Mutwanga",
+        "Oicha"
+      ]
+    },
+    "overrides": {}
+  },
+  "outage_spells": {
+    "short": {
+      "per_year": 6,
+      "days": [
+        1,
+        2
+      ]
+    },
+    "medium": {
+      "per_year": 3,
+      "days": [
+        3,
+        7
+      ]
+    },
+    "long": {
+      "per_year": 1,
+      "days": [
+        14,
+        30
+      ]
+    }
+  },
+  "events": [
+    {
+      "type": "blackout",
+      "label": "beni_conflict",
+      "targets": [
+        "beni_region"
+      ],
+      "start": "2018-09-22",
+      "days": 4
+    },
+    {
+      "type": "server_down",
+      "label": "server_failure",
+      "start": "2019-04-08",
+      "days": 7
+    }
+  ],
+  "network": {
+    "short_session_prob": 0.3,
+    "short_session_days": 3,
+    "hub_link_prob": 0.9,
+    "hub_lag_days": 1,
+    "sms_loss_prob": 0,
+    "sms_daily_counts": true
+  },
+  "reporting_delay": {
+    "mean": 3.0,
+    "dispersion": 2.0
+  }
+}
