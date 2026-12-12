@@ -67,6 +67,10 @@ def _bars(ax, labels, values, errors, colors, title, xlabel) -> None:
     ax.set_axisbelow(True)
 
 
+def seeds_label(table: pd.DataFrame) -> str:
+    return f"{int(table['seeds'].max())} seeds"
+
+
 def rq1(results: Path, out: Path) -> bool:
     path = results / "designs" / "summary.csv"
     if not path.exists():
@@ -83,7 +87,7 @@ def rq1(results: Path, out: Path) -> bool:
             _bars(axes[row, col], [SETUP_LABEL[d] for d in here.index], here[metric], here[f"{metric}_ci95"].fillna(0), colors, f"{scenario}: {label}" if col == 0 else label, "")
             if col > 0:
                 axes[row, col].set_yticklabels([])
-    fig.suptitle("RQ1: sync setups under the same outages (mean of 10 seeds, 95% CI; gray = no-outage reference)", x=0.01, ha="left", color=TEXT)
+    fig.suptitle(f"RQ1: sync setups under the same outages (mean of {seeds_label(summary)}, 95% CI; gray = no-outage reference)", x=0.01, ha="left", color=TEXT)
     fig.tight_layout()
     fig.savefig(out / "rq1_setups.png")
     plt.close(fig)
