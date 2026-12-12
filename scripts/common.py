@@ -12,6 +12,7 @@ from pathlib import Path
 import pandas as pd
 
 from outbreak.config import DEFAULT_CONFIG, ExperimentConfig, load_config
+from outbreak.metrics import mean_with_ci, paired_differences
 
 log = logging.getLogger("outbreak")
 
@@ -47,6 +48,19 @@ def run_jobs(run: Callable, jobs: list[tuple], workers: int) -> list:
         return [run(*job) for job in jobs]
     with ProcessPoolExecutor(max_workers=min(workers, len(jobs))) as pool:
         return list(pool.map(run, *zip(*jobs)))
+
+
+def compare(
+    table: pd.DataFrame,
+    by: list[str],
+    key: str,
+    references: list[str],
+    metrics: list[str],
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Means with 95% CIs over seeds, and seed-paired differences against each reference."""
+    paired = [paired_differences(table, by, key, name, metrics) for name in references]
+    summary = mean_with_ci(table, [*by, key], metrics)
+    return summary, pd.concat(paired, ignore_index=True)
 
 
 def write_tables(tables: dict[str, pd.DataFrame], out: Path) -> None:
