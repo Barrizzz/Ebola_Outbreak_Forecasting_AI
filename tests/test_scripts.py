@@ -1,0 +1,80 @@
+import json
+
+import pandas as pd
+import pytest
+
+from outbreak.config import DEFAULT_CONFIG
+from outbreak.metrics import ci95_half_width
+from scripts import run_rq1, run_rq2, run_rq3, train_dqn
+
+
+@pytest.fixture
+def small_config(outbreak_csv, tmp_path):
+    """The real config, cut down to four zones and two episodes."""
+    scenario = tmp_path / "scenario.json"
+    data = {"path": str(outbreak_csv), "provinces": ["North Kivu", "Ituri"]}
+    scenario.write_text(
+        json.dumps({"name": "four_zones", "data": data}), encoding="utf-8"
+    )
+    raw = json.loads(DEFAULT_CONFIG.read_text(encoding="utf-8"))
+    raw |= {
+        "scenarios": [str(scenario)],
+        "policy_scenario": str(scenario),
+        "setups": ["direct", "sms"],
+        "budget": 1,
+    }
+    raw["dqn"] |= {"runs": 1, "episodes": 2, "train_seeds": [100]}
+    path = tmp_path / "experiments.json"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    return path
+
+
+def _main(script, config, out, *options):
+    script.main(
+        [
+            "--config",
+            str(config),
+            "--seeds",
+            "0",
+            "1",
+            "--workers",
+            "1",
+            "--out",
+            str(out),
+            *options,
+        ]
+    )
+    return {path.stem: pd.read_csv(path) for path in out.glob("*.csv")}
+
+
+def test_rq1_tables(small_config, tmp_path):
+    tables = _main(run_rq1, small_config, tmp_path / "rq1")
+    assert {"per_run", "summary", "paired", "by_week", "rises"} <= set(tables)
+    assert tables["summary"]["setup"].tolist() == [
+        "ideal",
+        "direct",
+        "sms",
+        "always_zero",
+    ]
+    direct = tables["per_run"].query("setup == 'direct'")["wis"].to_numpy()
+    row = tables["summary"].set_index("setup").loc["direct"]
+    assert row["wis"] == pytest.approx(direct.mean())
+    assert row["wis_ci95"] == pytest.approx(ci95_half_width(direct))
+
+
+def test_rq2_tables(small_config, tmp_path):
+    tables = _main(run_rq2, small_config, tmp_path / "rq2")
+    assert set(tables) == {"scores", "summary", "paired"}
+    assert set(tables["summary"].query("subset == 'all'")["seeds"]) == {2}
+
+
+def test_rq3_trains_then_compares(small_config, tmp_path):
+    models = ["--models", str(tmp_path / "models")]
+    _main(train_dqn, small_config, tmp_path / "dqn", *models)
+    tables = _main(run_rq3, small_config, tmp_path / "rq3", *models)
+    assert {"unlimited", "max_age", "random", "dqn_A", "dqn_B"} <= set(
+        tables["summary"]["policy"]
+    )
+    assert set(tables["paired"]["vs"]) == {"dqn_A", "dqn_B"}
+    with pytest.raises(ValueError, match="used to train"):
+        _main(run_rq3, small_config, tmp_path / "rq3", *models, "--seeds", "100")

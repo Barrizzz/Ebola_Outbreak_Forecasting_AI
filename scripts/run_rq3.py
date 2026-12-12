@@ -1,0 +1,134 @@
+"""RQ3, part 2: the trained DQN against fixed sync rules on unseen outages."""
+
+from __future__ import annotations
+
+import argparse
+from collections.abc import Sequence
+from itertools import product
+from pathlib import Path
+
+import pandas as pd
+
+from outbreak.config import ForecastConfig, check_unseen
+from outbreak.dqn import DQNPolicy
+from outbreak.metrics import mean_with_ci, paired_differences
+from outbreak.network import prepare_world
+from outbreak.policies import RULES, Policy, make_rule
+from outbreak.scenarios import Scenario, load_scenario
+from outbreak.simulate import simulate, trace_scores
+from scripts.common import log, parse_args, run_jobs, write_tables
+
+UNLIMITED = "unlimited"
+METHODS = ["ar", "staleness_sms"]
+METRICS = [
+    "aoi_mean",
+    "wis_staleness_sms",
+    "mae_staleness_sms",
+    "wis_ar",
+    "mae_ar",
+    "wis_week4_ar",
+    "false_decline_rate_ar",
+    "detection_delay_mean",
+    "detected_within_7_days",
+    "missed_rises",
+]
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    args, config = parse_args(
+        "Compare sync policies under a budget (RQ3).", "rq3", argv, _options
+    )
+    check_unseen(args.seeds, config.dqn.train_seeds)
+    scenario = load_scenario(config.policy_scenario)
+    policies = [UNLIMITED, *RULES, *find_models(args.models)]
+    budget = args.budget or config.budget
+    jobs = [
+        (scenario, *job, budget, config.forecast)
+        for job in product(config.setups, args.seeds, policies)
+    ]
+    outputs = run_jobs(evaluate_policy, jobs, args.workers)
+
+    per_run = pd.DataFrame([scores for scores, _ in outputs])
+    by_policy = pool_training_runs(per_run)
+    dqns = sorted(
+        name for name in by_policy["policy"].unique() if name.startswith("dqn_")
+    )
+    paired = [
+        paired_differences(
+            by_policy[by_policy["policy"].isin([dqn, *RULES])],
+            ["setup"],
+            "policy",
+            dqn,
+            METRICS,
+        )
+        for dqn in dqns
+    ]
+    tables = {
+        "per_run": per_run,
+        "summary": mean_with_ci(by_policy, ["setup", "policy"], METRICS),
+        "rises": pd.concat([rises for _, rises in outputs], ignore_index=True),
+    }
+    if dqns:
+        single_runs = per_run[per_run["policy"].str.startswith("dqn_")]
+        tables["dqn_runs"] = mean_with_ci(single_runs, ["setup", "policy"], METRICS)
+        tables["paired"] = pd.concat(paired, ignore_index=True)
+    write_tables(tables, args.out)
+
+
+def _options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--budget", type=int, help="default: the config's budget")
+    parser.add_argument("--models", type=Path, default=Path("models"))
+
+
+def find_models(folder: Path) -> list[Path]:
+    models = sorted(folder.glob("dqn_*.npz"))
+    if not models:
+        log.warning(
+            "No DQN models in %s; run scripts.train_dqn first. Evaluating the fixed rules only.",
+            folder,
+        )
+    return models
+
+
+def make_policy(policy: str | Path, seed: int) -> Policy | None:
+    """A fixed rule by name, a DQN by path, or None for no budget."""
+    if policy == UNLIMITED:
+        return None
+    return (
+        DQNPolicy.load(policy) if isinstance(policy, Path) else make_rule(policy, seed)
+    )
+
+
+def evaluate_policy(
+    scenario: Scenario,
+    setup: str,
+    seed: int,
+    policy: str | Path,
+    budget: int,
+    config: ForecastConfig,
+) -> tuple[dict, pd.DataFrame]:
+    """Score one policy on one setup and one unseen seed; also returns its rises."""
+    chooser = make_policy(policy, seed)
+    world = prepare_world(scenario, setup, seed)
+    trace = simulate(
+        world, setup, METHODS, config, chooser, None if chooser is None else budget
+    )
+    name = policy.stem if isinstance(policy, Path) else policy
+    keys = {"scenario": scenario.name, "setup": setup, "seed": seed, "policy": name}
+    limit = float("nan") if chooser is None else budget
+    scores = {**keys, "budget": limit, **trace_scores(trace, METHODS)}
+    return scores, trace.rises.assign(**keys)
+
+
+def pool_training_runs(per_run: pd.DataFrame) -> pd.DataFrame:
+    """Average the DQN's training runs within each seed, so runs do not count as extra seeds."""
+    policy = per_run["policy"].str.replace(r"_run\d+$", "", regex=True)
+    return (
+        per_run.assign(policy=policy)
+        .groupby(["setup", "seed", "policy"], as_index=False)[METRICS]
+        .mean()
+    )
+
+
+if __name__ == "__main__":
+    main()

@@ -1,12 +1,13 @@
 # Golden outputs
 
-Result tables from the code at commit `8fb80b3`, used as regression checks. Run from the repo root:
+Result tables used as regression checks, for seeds 0–9 and the checkpoints in `models/`.
+To check the code, regenerate the tables and compare:
 
-| Folder | Command | Seeds |
-|---|---|---|
-| `rq1/` | `python -m scripts.compare_designs --scenario scenarios/baseline.json scenarios/beni_region_dead.json scenarios/ituri_phone_only.json` | 0–9 |
-| `rq2/` | `python -m scripts.evaluate_corrections` | 0–9 |
-| `rq3/` | `python -m scripts.evaluate_policies`, with the stored checkpoints | 0–9 |
-| `train_test/` | `python -m scripts.evaluate_forecaster` | 0–2 |
+    python -m scripts.run_rq1
+    python -m scripts.run_rq2
+    python -m scripts.run_rq3
+    python -m scripts.check_golden
 
-Retraining with `python -m scripts.train_dqn` at this commit reproduced the stored checkpoint weights exactly.
+The first version came from commit `8fb80b3`. Two bug fixes then changed some values
+(`relay_sms` in RQ1 and RQ3, `drop_recent` and the SMS methods under `relay_sms` in RQ2);
+`AUDIT.md` lists old and new numbers.

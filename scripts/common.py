@@ -1,0 +1,56 @@
+"""Command line options and job running shared by the experiment scripts."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+from collections.abc import Callable, Sequence
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import pandas as pd
+
+from outbreak.config import DEFAULT_CONFIG, ExperimentConfig, load_config
+
+log = logging.getLogger("outbreak")
+
+
+def parse_args(
+    description: str,
+    out: str,
+    argv: Sequence[str] | None,
+    add_options: Callable[[argparse.ArgumentParser], None] | None = None,
+) -> tuple[argparse.Namespace, ExperimentConfig]:
+    """Parse the options every script has; `add_options` adds a script's own."""
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument(
+        "--seeds", type=int, nargs="+", help="default: the config's seeds"
+    )
+    parser.add_argument("--out", type=Path, default=Path("results") / out)
+    parser.add_argument("--workers", type=int, default=os.cpu_count() or 1)
+    if add_options is not None:
+        add_options(parser)
+    args = parser.parse_args(argv)
+    config = load_config(args.config)
+    if args.seeds is None:
+        args.seeds = list(config.test_seeds)
+    return args, config
+
+
+def run_jobs(run: Callable, jobs: list[tuple], workers: int) -> list:
+    """Call run(*job) for every job, in order, over several processes."""
+    log.info("Running %d jobs", len(jobs))
+    if workers == 1 or len(jobs) == 1:
+        return [run(*job) for job in jobs]
+    with ProcessPoolExecutor(max_workers=min(workers, len(jobs))) as pool:
+        return list(pool.map(run, *zip(*jobs)))
+
+
+def write_tables(tables: dict[str, pd.DataFrame], out: Path) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    for name, table in tables.items():
+        table.to_csv(out / f"{name}.csv", index=False)
+    log.info("Saved %s to %s", ", ".join(tables), out)

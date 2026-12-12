@@ -1,43 +1,81 @@
-# Experiment configuration.
+"""Experiment settings, read from config/experiments.json."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import json
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from outbreak.scenario import Scenario
-
-DESIGNS = ("ideal", "direct", "sms", "relay", "relay_sms")
-
-
-def default_data_path() -> Path:
-    # The raw dataset path inside this repository
-    return Path(__file__).resolve().parents[1] / "data" / "raw" / "MOH-By-Health-Zone.csv"
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_CONFIG = ROOT / "config" / "experiments.json"
+DEFAULT_DATA = ROOT / "data" / "raw" / "MOH-By-Health-Zone.csv"
 
 
 @dataclass(frozen=True)
-class DesignConfig:
-    # One sync-design run (RQ1): one design, under one scenario, with one seed.
-    # The seed drives every random draw (each zone's connectivity, the daily
-    # connection levels and the reporting delays), so designs run with the same
-    # scenario and seed face exactly the same network.
-
-    design: str  # one of DESIGNS
-    scenario: Scenario
-    seed: int = 0
-    horizon_weeks: int = 4
-    forecaster: str = "ar"  # a method in outbreak.forecast.ar.METHODS
-    train_days: int = 112  # days of forecast origins each refit learns from
-    refit_every: int = 7  # refit the forecaster every this many days
+class ForecastConfig:
+    horizon_weeks: int
+    refit_every_days: int
+    train_days: int
+    min_rows: int
 
     def __post_init__(self) -> None:
-        from outbreak.forecast.ar import METHODS
+        if (
+            min(
+                self.horizon_weeks,
+                self.refit_every_days,
+                self.train_days,
+                self.min_rows,
+            )
+            < 1
+        ):
+            raise ValueError("every forecast setting must be at least 1")
 
-        if self.design not in DESIGNS:
-            raise ValueError(f"Unknown design: {self.design!r}; expected one of {DESIGNS}")
-        if self.forecaster not in METHODS:
-            raise ValueError(f"Unknown forecaster: {self.forecaster!r}; expected one of {sorted(METHODS)}")
-        if self.train_days < 1 or self.horizon_weeks < 1 or self.refit_every < 1:
-            raise ValueError("train_days, horizon_weeks and refit_every must be at least 1")
+
+@dataclass(frozen=True)
+class DqnConfig:
+    train_seeds: tuple[int, ...]
+    runs: int
+    episodes: int
+    lr: float
+    gamma: float
+    batch_days: int
+    warmup_days: int
+    buffer_days: int
+    epsilon_start: float
+    epsilon_end: float
+    epsilon_fraction: float
+    error_weight: float
+    reward_scale: float
+
+
+@dataclass(frozen=True)
+class ExperimentConfig:
+    scenarios: tuple[Path, ...]
+    policy_scenario: Path
+    setups: tuple[str, ...]
+    test_seeds: tuple[int, ...]
+    budget: int
+    forecast: ForecastConfig
+    dqn: DqnConfig
+
+
+def load_config(path: Path = DEFAULT_CONFIG) -> ExperimentConfig:
+    """Read an experiment file; scenario paths in it are relative to the repo root."""
+    raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    dqn = raw["dqn"]
+    return ExperimentConfig(
+        scenarios=tuple(ROOT / scenario for scenario in raw["scenarios"]),
+        policy_scenario=ROOT / raw["policy_scenario"],
+        setups=tuple(raw["setups"]),
+        test_seeds=tuple(raw["test_seeds"]),
+        budget=raw["budget"],
+        forecast=ForecastConfig(**raw["forecast"]),
+        dqn=DqnConfig(**{**dqn, "train_seeds": tuple(dqn["train_seeds"])}),
+    )
+
+
+def check_unseen(test_seeds: list[int], train_seeds: tuple[int, ...]) -> None:
+    """Raise when a policy would be tested on outages it was trained on."""
+    shared = sorted(set(test_seeds) & set(train_seeds))
+    if shared:
+        raise ValueError(f"Test seeds {shared} were used to train the DQN")

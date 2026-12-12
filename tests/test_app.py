@@ -10,7 +10,7 @@ import pytest
 
 APP = Path(__file__).resolve().parents[1] / "app"
 sys.path.insert(0, str(APP))
-import runner  # noqa: E402
+import runner
 
 
 def _settings(**changes):
@@ -34,14 +34,30 @@ def _settings(**changes):
 
 def test_zones_and_provinces_are_read_from_the_file(outbreak_csv):
     assert runner.provinces_in(outbreak_csv) == ["Ituri", "North Kivu"]
-    assert runner.zones_in(outbreak_csv, ["Ituri"]) == {"Charlie": "Ituri", "Delta": "Ituri"}
+    assert runner.zones_in(outbreak_csv, ["Ituri"]) == {
+        "Charlie": "Ituri",
+        "Delta": "Ituri",
+    }
 
 
 def test_sidebar_choices_become_a_scenario(outbreak_csv):
     settings = _settings(
         dead=["Alpha"],
         phone_only=["Ituri"],
-        events=[{"type": "Blackout", "targets": "Bravo, Delta", "start": "2020-01-10", "days": 3}, {"type": "Server failure", "targets": None, "start": "2020-02-01", "days": 2}],
+        events=[
+            {
+                "type": "Blackout",
+                "targets": "Bravo, Delta",
+                "start": "2020-01-10",
+                "days": 3,
+            },
+            {
+                "type": "Server failure",
+                "targets": None,
+                "start": "2020-02-01",
+                "days": 2,
+            },
+        ],
         spells=False,
     )
     scenario = runner.build_scenario(settings, outbreak_csv)
@@ -62,20 +78,31 @@ def test_a_connectivity_file_cuts_a_zone_on_the_days_given(outbreak_csv):
     days = pd.date_range("2020-01-05", "2020-01-20").date
     table = pd.DataFrame({"date": days, "zone": "Bravo", "level": "none"})
     result = runner.run(_settings(), outbreak_csv, table)
-    assert (result.levels.loc[pd.Timestamp("2020-01-05"):pd.Timestamp("2020-01-20"), "Bravo"] == 0).all()
+    assert (
+        result.levels.loc[
+            pd.Timestamp("2020-01-05") : pd.Timestamp("2020-01-20"), "Bravo"
+        ]
+        == 0
+    ).all()
 
 
 def test_the_downloaded_connectivity_file_reproduces_the_run(outbreak_csv):
     first = runner.run(_settings(), outbreak_csv)
     table = pd.read_csv(io.StringIO(runner.connectivity_csv(first)))
-    again = runner.run(_settings(seed=5), outbreak_csv, table)  # a different seed, forced to the same links
+    again = runner.run(
+        _settings(seed=5), outbreak_csv, table
+    )  # a different seed, forced to the same links
     pd.testing.assert_frame_equal(first.levels, again.levels, check_names=False)
 
 
 def test_the_snapshot_has_one_row_per_zone(outbreak_csv):
     result = runner.run(_settings(), outbreak_csv)
     snapshot = runner.zone_snapshot(result, result.trace.dates[30], "staleness_sms")
-    assert len(snapshot) == 4 and set(snapshot["connection"]) <= {"cut", "phone only", "internet"}
+    assert len(snapshot) == 4 and set(snapshot["connection"]) <= {
+        "cut",
+        "phone only",
+        "internet",
+    }
     assert (snapshot["data age (days)"] >= 0).all()
 
 
@@ -86,14 +113,22 @@ def test_the_network_picture_links_every_zone(tree):
     assert len(nodes) == 1 + 3 + (2 if tree else 0)
     assert len(lines) == 3 + (2 if tree else 0)
     zones = nodes[nodes["kind"] == "zone"]
-    np.testing.assert_allclose(np.hypot(zones["x"], zones["y"]), 1.0)  # zones on the outer circle
+    np.testing.assert_allclose(
+        np.hypot(zones["x"], zones["y"]), 1.0
+    )  # zones on the outer circle
 
 
 def test_a_zones_history_lines_the_forecast_up_with_its_target(outbreak_csv):
     result = runner.run(_settings(), outbreak_csv)
     history = runner.zone_history(result, "Alpha", "ar")
-    assert set(history["line"]) == {"true cases", "office's view", "forecast (made 7 days earlier)"}
-    first_forecast = history[history["line"] == "forecast (made 7 days earlier)"]["date"].min()
+    assert set(history["line"]) == {
+        "true cases",
+        "office's view",
+        "forecast (made 7 days earlier)",
+    }
+    first_forecast = history[history["line"] == "forecast (made 7 days earlier)"][
+        "date"
+    ].min()
     assert first_forecast == result.trace.dates[7]
 
 
@@ -118,8 +153,14 @@ def test_the_app_opens_and_reacts_to_the_sidebar():
     app = AppTest.from_file(str(APP / "main.py"), default_timeout=300)
     app.run()
     assert not app.exception
-    assert [metric.label for metric in app.metric][:2] == ["Data age (average)", "Forecast error (WIS)"]
-    dqn = next((choice for choice in runner.policy_choices() if choice.startswith("DQN: ")), "Rule: max_age")
+    assert [metric.label for metric in app.metric][:2] == [
+        "Data age (average)",
+        "Forecast error (WIS)",
+    ]
+    dqn = next(
+        (choice for choice in runner.policy_choices() if choice.startswith("DQN: ")),
+        "Rule: max_age",
+    )
     app.sidebar.selectbox[1].set_value(dqn)
     app.sidebar.selectbox[0].set_value("relay_sms")
     app.run()
@@ -133,10 +174,16 @@ def test_the_compare_tab_lists_every_setup():
 
     app = AppTest.from_file(str(APP / "main.py"), default_timeout=300)
     app.run()
-    next(button for button in app.button if button.label.startswith("Compare the four setups")).click()
+    next(
+        button
+        for button in app.button
+        if button.label.startswith("Compare the four setups")
+    ).click()
     app.run()
     assert not app.exception
     tables = [frame.value for frame in app.dataframe if "run" in frame.value.columns]
     assert len(tables) == 1
     table = tables[0]
-    assert table["run"].tolist() == [runner.SETUPS[name] for name in ["ideal", "direct", "sms", "relay", "relay_sms"]]
+    assert table["run"].tolist() == [
+        runner.SETUPS[name] for name in ["ideal", "direct", "sms", "relay", "relay_sms"]
+    ]
