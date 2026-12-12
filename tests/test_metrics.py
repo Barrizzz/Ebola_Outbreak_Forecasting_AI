@@ -91,6 +91,7 @@ def test_rises_close_together_count_once():
 def test_detection_summary_separates_delay_from_misses():
     summary = detection_summary(pd.DataFrame({"delay_days": [2.0, 9.0, np.nan]}))
     assert summary["detection_delay_mean"] == 5.5
+    assert summary["detection_delay_capped"] == pytest.approx((2 + 9 + 28) / 3)
     assert summary["detected_within_7_days"] == pytest.approx(1 / 3)
     assert summary["missed_rises"] == 1
 

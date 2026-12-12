@@ -29,6 +29,7 @@ METRICS = [
     "wis_week4_ar",
     "false_decline_rate_ar",
     "detection_delay_mean",
+    "detection_delay_capped",
     "detected_within_7_days",
     "missed_rises",
 ]

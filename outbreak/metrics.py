@@ -98,11 +98,16 @@ def rise_onsets(daily: np.ndarray) -> list[tuple[int, int]]:
 
 
 def detection_summary(rises: pd.DataFrame) -> dict[str, float]:
-    """Detection metrics from a delay_days column that is NaN for missed rises."""
+    """Detection metrics from a delay_days column that is NaN for missed rises.
+
+    The plain mean covers only the rises that were seen, so a policy can lower it by
+    missing the hard ones. The capped mean counts a miss as DETECTION_LIMIT_DAYS.
+    """
     delays = rises["delay_days"]
     return {
         "rises": len(rises),
         "detection_delay_mean": float(delays.mean()),
+        "detection_delay_capped": float(delays.fillna(DETECTION_LIMIT_DAYS).mean()),
         "detection_delay_median": float(delays.median()),
         "detected_within_7_days": float((delays <= TARGET_DETECTION_DAYS).mean()),
         "missed_rises": int(delays.isna().sum()),
