@@ -16,11 +16,11 @@ from outbreak.data import rolling7
 from outbreak.dqn import ACTIONS, FEATURES, Batch, DQNPolicy, zone_features
 from outbreak.forecast import NegBinFit, design_matrix, fit_negbin
 from outbreak.network import World, prepare_world
+from outbreak.policies import change_weight
 from outbreak.scenarios import Scenario
 from outbreak.sync import Observation, SyncSimulator, week_total
 
 AGE_CAP_DAYS = 60
-BASE_WEIGHT = 0.05  # keeps a zone with no change in cases from being worth nothing
 
 
 @dataclass(frozen=True)
@@ -41,8 +41,7 @@ class TrainingRun:
 
 def freshness_reward(age: np.ndarray, true_change: np.ndarray) -> np.ndarray:
     """Reward A per zone: minus data age in weeks, weighted by how fast true cases change."""
-    weight = np.log1p(np.abs(true_change)) + BASE_WEIGHT
-    return -weight * np.minimum(age, AGE_CAP_DAYS) / 7.0
+    return -change_weight(true_change) * np.minimum(age, AGE_CAP_DAYS) / 7.0
 
 
 def forecast_log_error(predicted: np.ndarray, truth: np.ndarray) -> np.ndarray:

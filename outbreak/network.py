@@ -24,9 +24,7 @@ class Level(IntEnum):
 @dataclass(frozen=True)
 class Schedule:
     levels: pd.DataFrame  # date x zone, Level values
-    short_session: (
-        pd.DataFrame
-    )  # date x zone, True when a session only fits a few days of records
+    short_session: pd.DataFrame  # date x zone, True when only a few days of records fit
     hub_up: pd.DataFrame  # date x hub, True when the hub can reach the server
     server_up: pd.Series  # by date, False while the central server is down
 
@@ -44,9 +42,7 @@ class World:
     """Everything one simulated run needs, fixed by its scenario and seed."""
 
     scenario: Scenario
-    truth: (
-        pd.DataFrame
-    )  # date x zone, true new cases; used only for scoring and rewards
+    truth: pd.DataFrame  # date x zone, true new cases; only for scoring and rewards
     reported: pd.DataFrame  # date x zone, cases after the clinic reporting delay
     zones: list[str]
     zone_hubs: dict[str, str]  # zone -> the province hub it relays through

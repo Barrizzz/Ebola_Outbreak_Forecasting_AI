@@ -31,6 +31,8 @@ POLICY_ORDER = [
     "fixed_rotation",
     "random",
     "max_age",
+    "max_age_sms",
+    "max_weight",
     "most_cases",
     "age_x_change",
     "dqn_A",
