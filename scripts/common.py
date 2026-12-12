@@ -60,7 +60,12 @@ def compare(
     """Means with 95% CIs over seeds, and seed-paired differences against each reference."""
     paired = [paired_differences(table, by, key, name, metrics) for name in references]
     summary = mean_with_ci(table, [*by, key], metrics)
-    return summary, pd.concat(paired, ignore_index=True)
+    return summary, pd.concat(paired, ignore_index=True) if paired else pd.DataFrame()
+
+
+def models_for(folder: Path, daily_capacity: int) -> Path:
+    """Where checkpoints trained for one daily capacity live."""
+    return folder / f"capacity_{daily_capacity}"
 
 
 def write_tables(tables: dict[str, pd.DataFrame], out: Path) -> None:

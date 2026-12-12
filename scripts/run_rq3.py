@@ -15,7 +15,7 @@ from outbreak.network import prepare_world
 from outbreak.policies import RULES, Policy, make_rule
 from outbreak.scenarios import Scenario, load_scenario
 from outbreak.simulate import ZONE_METRICS, simulate, trace_scores, zone_scores
-from scripts.common import compare, log, parse_args, run_jobs, write_tables
+from scripts.common import compare, log, models_for, parse_args, run_jobs, write_tables
 
 UNLIMITED = "unlimited"
 REFERENCE = "max_age"
@@ -45,8 +45,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     check_unseen(args.seeds, config.dqn.train_seeds)
     scenario = load_scenario(config.policy_scenario)
-    policies = [UNLIMITED, *RULES, *find_models(args.models)]
     daily_capacity = args.daily_capacity or config.daily_capacity
+    models = find_models(models_for(args.models, daily_capacity))
+    policies = [UNLIMITED, *RULES, *models]
     jobs = [
         (scenario, *job, daily_capacity, config.forecast)
         for job in product(config.setups, args.seeds, policies)

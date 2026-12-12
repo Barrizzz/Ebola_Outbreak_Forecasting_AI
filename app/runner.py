@@ -28,7 +28,7 @@ from outbreak.scenarios import Event, LinkSpec, Scenario, Spell
 from outbreak.simulate import Trace, simulate, trace_scores
 
 DEFAULT_PROVINCES = ["North Kivu", "Ituri", "South Kivu"]
-MODELS = ROOT / "models"
+MODELS = ROOT / "models" / "capacity_4"
 
 # The four sync setups, in the words the sidebar uses
 SETUPS = {
@@ -118,7 +118,7 @@ def build_scenario(settings: dict, data_path: Path) -> Scenario:
 
 
 def policy_choices() -> list[str]:
-    """No daily limit, each fixed rule, and every trained DQN in models/."""
+    """No daily limit, each fixed rule, and every DQN trained for the default capacity."""
     choices = [NO_LIMIT] + [f"Rule: {name}" for name in RULES]
     choices += [f"DQN: {path.stem}" for path in sorted(MODELS.glob("dqn_*.npz"))]
     return choices
