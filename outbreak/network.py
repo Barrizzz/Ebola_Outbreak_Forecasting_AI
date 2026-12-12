@@ -27,6 +27,7 @@ class Schedule:
     short_session: pd.DataFrame  # date x zone, True when only a few days of records fit
     hub_up: pd.DataFrame  # date x hub, True when the hub can reach the server
     server_up: pd.Series  # by date, False while the central server is down
+    sms_lost: pd.DataFrame  # date x zone, True when a text sent that day never arrives
 
 
 @dataclass(frozen=True)
@@ -60,9 +61,9 @@ def prepare_world(scenario: Scenario, setup: str, seed: int) -> World:
 
     # Separate streams, in a fixed order, so changing one part of the simulation
     # never shifts the random draws of another
-    link_seed, schedule_seed, delay_seed, spell_seed = np.random.SeedSequence(
+    link_seed, schedule_seed, delay_seed, spell_seed, sms_seed = np.random.SeedSequence(
         seed
-    ).spawn(4)
+    ).spawn(5)
     internet, phone_only = scenario.link_probs(zone_hubs, link_seed)
     events = resolve_events(scenario, zone_hubs)
     schedule = draw_schedule(
@@ -74,6 +75,9 @@ def prepare_world(scenario: Scenario, setup: str, seed: int) -> World:
         scenario.short_session_prob,
         schedule_seed,
     )
+    lost = np.random.default_rng(sms_seed).random(truth.shape) < scenario.sms_loss_prob
+    lost = pd.DataFrame(lost, index=truth.index, columns=truth.columns)
+    schedule = replace(schedule, sms_lost=lost)
     if setup == "ideal":
         schedule = always_connected(schedule)
     else:
@@ -137,6 +141,7 @@ def draw_schedule(
         short_session=pd.DataFrame(short, index=dates, columns=zones),
         hub_up=pd.DataFrame(hub_up, index=dates, columns=hub_names),
         server_up=pd.Series(True, index=dates),
+        sms_lost=pd.DataFrame(False, index=dates, columns=zones),
     )
 
 
@@ -179,6 +184,7 @@ def always_connected(schedule: Schedule) -> Schedule:
         short_session=schedule.short_session & False,
         hub_up=schedule.hub_up | True,
         server_up=schedule.server_up | True,
+        sms_lost=schedule.sms_lost & False,
     )
 
 

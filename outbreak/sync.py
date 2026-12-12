@@ -82,6 +82,7 @@ class SyncSimulator:
         )
         self.hub_up = schedule.hub_up[hubs].to_numpy(dtype=bool)
         self.server_up = schedule.server_up.to_numpy(dtype=bool)
+        self.sms_lost = schedule.sms_lost[self.zones].to_numpy(dtype=bool)
         self.short_days = world.scenario.short_session_days
         self.lag_days = world.scenario.hub_lag_days
         self.days, self.n_zones = self.reported.shape
@@ -166,7 +167,8 @@ class SyncSimulator:
         if self.tree and up:
             self._forward_from_hubs(day)
         if up:
-            for zone in np.flatnonzero(sms):
+            # A lost text uses its slot; the zone's next text covers the same days again
+            for zone in np.flatnonzero(sms & ~self.sms_lost[day]):
                 self._send_text(zone, day)
 
     def held_cases(self) -> np.ndarray:
