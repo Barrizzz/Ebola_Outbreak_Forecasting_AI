@@ -45,6 +45,25 @@ def test_the_rules_pick_what_they_say(rule, zone):
     assert np.flatnonzero(make_rule(rule).act(seen)).tolist() == [zone]
 
 
+def test_max_weight_balances_age_and_change():
+    weights = np.log1p([0, 30]) + 0.05
+    seen = observe([20, 3], last7=[4, 40], prev7=[4, 10], daily_capacity=1)
+    scores = weights * np.array([20 * 22, 3 * 5])
+    chosen = np.flatnonzero(make_rule("max_weight").act(seen))[0]
+    assert chosen == np.argmax(scores) == 1
+    seen = observe([40, 3], last7=[4, 40], prev7=[4, 10], daily_capacity=1)
+    assert np.flatnonzero(make_rule("max_weight").act(seen))[0] == 0
+
+
+def test_max_age_sms_texts_whenever_it_can():
+    level = [2, 1, 2, 0]
+    with_sms = observe([1, 2, 3, 9], level=level, daily_capacity=3)
+    assert make_rule("max_age_sms").act(with_sms).tolist() == [SMS, SMS, SMS, SKIP]
+    without = observe([1, 2, 3, 9], level=level, daily_capacity=3, has_sms=False)
+    by_internet = [INTERNET, SKIP, INTERNET, SKIP]
+    assert make_rule("max_age_sms").act(without).tolist() == by_internet
+
+
 def test_fixed_rotation_serves_every_zone_in_turn():
     rule = FixedRotation()
     served = [

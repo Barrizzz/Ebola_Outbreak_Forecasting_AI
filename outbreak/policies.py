@@ -8,6 +8,8 @@ import numpy as np
 
 from outbreak.sync import INTERNET, SKIP, SMS, Observation
 
+BASE_WEIGHT = 0.05  # keeps a zone with no change in cases from being worth nothing
+
 
 class Policy(Protocol):
     def act(self, observation: Observation) -> np.ndarray:
@@ -38,10 +40,14 @@ def assign_slots(
     return actions
 
 
-def rank_and_sync(scores: np.ndarray, observation: Observation) -> np.ndarray:
-    """Sync the top zones, each by internet when it works and by SMS otherwise."""
+def rank_and_sync(
+    scores: np.ndarray, observation: Observation, first: int = INTERNET
+) -> np.ndarray:
+    """Sync the top zones, each by the `first` channel when it works, else the other."""
     feasible = observation.feasible
-    channels = np.where(feasible[:, INTERNET], INTERNET, SMS)
+    channels = np.where(
+        feasible[:, first], first, SMS if first == INTERNET else INTERNET
+    )
     reachable = feasible[:, INTERNET] | feasible[:, SMS]
     return assign_slots(
         scores.astype(float),
@@ -50,6 +56,11 @@ def rank_and_sync(scores: np.ndarray, observation: Observation) -> np.ndarray:
         observation.daily_capacity,
         observation.age,
     )
+
+
+def change_weight(change: np.ndarray) -> np.ndarray:
+    """How much a zone's freshness matters, from its week-on-week change in cases."""
+    return np.log1p(np.abs(change)) + BASE_WEIGHT
 
 
 class FixedRotation:
@@ -74,6 +85,26 @@ class MaxAge:
 
     def act(self, observation: Observation) -> np.ndarray:
         return rank_and_sync(observation.age, observation)
+
+
+class MaxAgeSmsFirst:
+    """Oldest data first, preferring a text, which skips the hub and any short session."""
+
+    def act(self, observation: Observation) -> np.ndarray:
+        return rank_and_sync(observation.age, observation, first=SMS)
+
+
+class MaxWeight:
+    """Max-Weight policy of Kadota et al. (2018): highest weight x age x (age + 2) first.
+
+    Links are known before choosing, so their success probability drops out. A zone's
+    weight is its recent change in seen cases, scaled as in the DQN's Reward A.
+    """
+
+    def act(self, observation: Observation) -> np.ndarray:
+        change = observation.seen_last7 - observation.seen_prev7
+        age = observation.age
+        return rank_and_sync(change_weight(change) * age * (age + 2), observation)
 
 
 class MostCases:
@@ -104,6 +135,8 @@ class RandomZones:
 RULES = {
     "fixed_rotation": FixedRotation,
     "max_age": MaxAge,
+    "max_age_sms": MaxAgeSmsFirst,
+    "max_weight": MaxWeight,
     "most_cases": MostCases,
     "age_x_change": AgeTimesChange,
     "random": RandomZones,

@@ -186,7 +186,7 @@ policy = st.sidebar.selectbox(
     help="With a daily capacity the office can fully process only a few zones' reports a day. A fixed rule or the trained DQN picks which ones, and by internet or SMS.",
 )
 daily_capacity = st.sidebar.slider(
-    "Budget: zones synced per day",
+    "Daily capacity: zones synced per day",
     1,
     len(zone_hubs),
     min(4, len(zone_hubs)),
