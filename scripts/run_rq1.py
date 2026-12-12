@@ -10,13 +10,21 @@ import pandas as pd
 from outbreak.config import ForecastConfig
 from outbreak.network import ResolvedEvent, prepare_world
 from outbreak.scenarios import Scenario, load_scenario
-from outbreak.simulate import error_scores, forecast_rows, network_scores, simulate
+from outbreak.simulate import (
+    ZONE_METRICS,
+    error_scores,
+    forecast_rows,
+    network_scores,
+    simulate,
+    zone_scores,
+)
 from scripts.common import compare, parse_args, run_jobs, write_tables
 
 METHOD = "ar"
 REFERENCE = "direct"
 HEADLINE = [
     "aoi_mean",
+    "aoi_worst_zone",
     "mae",
     "wis",
     "false_decline_rate",
@@ -49,10 +57,19 @@ def main(argv: Sequence[str] | None = None) -> None:
     weeks, weeks_paired = compare(
         by_week, ["scenario", "week"], "setup", [REFERENCE], ["mae", "wis"]
     )
+    zones, zones_paired = compare(
+        pd.concat([output["zones"] for output in outputs]),
+        ["scenario", "zone"],
+        "setup",
+        [REFERENCE],
+        ZONE_METRICS,
+    )
     tables = {
         "per_run": per_run,
         "summary": pd.concat([summary, zero.drop_duplicates("scenario")]),
         "paired": paired,
+        "zones": zones,
+        "zones_paired": zones_paired,
         "by_week": weeks,
         "by_week_paired": weeks_paired,
         "rises": pd.concat([output["rises"] for output in outputs]),
@@ -95,6 +112,7 @@ def run_setup(
             for scores in event_scores(week1, event)
         ],
         "rises": trace.rises.assign(**keys),
+        "zones": zone_scores(trace).assign(**keys),
     }
 
 

@@ -25,6 +25,13 @@ from outbreak.policies import Policy
 from outbreak.sync import SyncSimulator, week_total
 
 VIEWS = ("all", "full")
+ZONE_DETECTION = (
+    "rises",
+    "missed_rises",
+    "detection_delay_mean",
+    "detection_delay_capped",
+)
+ZONE_METRICS = ["cases", "data_age", *ZONE_DETECTION]
 
 
 @dataclass(frozen=True)
@@ -220,11 +227,24 @@ def network_scores(trace: Trace) -> dict[str, float]:
     return {
         "aoi_mean": float(ages.mean()),
         "aoi_p90": float(np.quantile(ages, 0.9)),
+        "aoi_worst_zone": float(ages.mean(axis=0).max()),
         "syncs": trace.syncs,
         "updates": int(trace.updated[trace.origins].sum()),
         "unsent_cases_end": int(trace.held[trace.origins[-1]].sum()),
         **detection_summary(trace.rises),
     }
+
+
+def zone_scores(trace: Trace) -> pd.DataFrame:
+    """Data age, missed rises and detection delay of each health zone in one run."""
+    ages = trace.age["all"][trace.origins].mean(axis=0)
+    rows = []
+    for index, zone in enumerate(trace.zones):
+        detection = detection_summary(trace.rises[trace.rises["zone"] == zone])
+        row = {"zone": zone, "cases": int(trace.truth[:, index].sum())}
+        row["data_age"] = float(ages[index])
+        rows.append(row | {name: detection[name] for name in ZONE_DETECTION})
+    return pd.DataFrame(rows)
 
 
 def trace_scores(trace: Trace, methods: Iterable[str]) -> dict[str, float]:
