@@ -1,4 +1,7 @@
-"""The learned sync policy: a double DQN in PyTorch, with one network shared by all zones."""
+"""Training the sync policy: a double DQN in PyTorch, with one network shared by all zones.
+
+Playing a stored agent needs no PyTorch: see `outbreak/agent.py`.
+"""
 
 from __future__ import annotations
 
@@ -10,13 +13,16 @@ import numpy as np
 import torch
 from torch import nn
 
-from outbreak.network import Level
-from outbreak.policies import assign_slots
-from outbreak.sync import INTERNET, SKIP, SMS, Observation
+from outbreak.agent import (
+    ACTIONS,
+    FEATURES,
+    HIDDEN_LAYERS,
+    forward,
+    select_actions,
+    zone_features,
+)
+from outbreak.sync import Observation
 
-FEATURES = 15
-ACTIONS = 3
-HIDDEN_LAYERS = (64, 64)
 TARGET_UPDATE_RATE = 0.01
 
 
@@ -29,45 +35,6 @@ class Batch(NamedTuple):
     next_states: np.ndarray
     next_feasible: np.ndarray
     done: np.ndarray
-
-
-def zone_features(observation: Observation) -> np.ndarray:
-    """State of every zone, scaled to roughly 0..1."""
-    zones = observation.age.size
-    last7, prev7 = observation.seen_last7, observation.seen_prev7
-    daily_capacity = (
-        observation.daily_capacity if observation.daily_capacity is not None else zones
-    )
-    columns = [
-        np.minimum(observation.age, 60) / 30.0,
-        np.minimum(observation.age_full, 60) / 30.0,
-        np.log1p(last7) / 5.0,
-        np.log1p(prev7) / 5.0,
-        (np.log1p(last7) - np.log1p(prev7)) / 3.0,
-        np.log1p(observation.seen_total) / 8.0,
-        *(observation.level == level for level in Level),
-        observation.feasible[:, INTERNET],
-        observation.feasible[:, SMS],
-        np.full(zones, float(observation.server_up)),
-        np.full(zones, float(observation.tree)),
-        np.full(zones, float(observation.has_sms)),
-        np.full(zones, daily_capacity / zones),
-    ]
-    return np.column_stack(columns).astype(np.float32)
-
-
-def select_actions(
-    q: np.ndarray, feasible: np.ndarray, daily_capacity: int | None
-) -> np.ndarray:
-    """Sync the zones whose best working channel gains most over skipping.
-
-    Acting and building learning targets both use this, so the network learns the
-    value of what it will really do.
-    """
-    sync_q = np.where(feasible[:, 1:], q[:, 1:], -np.inf)
-    channels = 1 + np.argmax(sync_q, axis=1)
-    gain = sync_q.max(axis=1) - q[:, SKIP]
-    return assign_slots(gain, channels, np.isfinite(gain), daily_capacity)
 
 
 def build_network(generator: torch.Generator) -> nn.Sequential:
@@ -116,12 +83,7 @@ class DQNPolicy:
         if self._frozen is None:
             with torch.no_grad():
                 return self.online(torch.from_numpy(features)).numpy()
-        hidden = features
-        for layer, (weight, bias) in enumerate(self._frozen, start=1):
-            hidden = hidden @ weight + bias
-            if layer < len(self._frozen):
-                hidden = np.maximum(hidden, 0.0)
-        return hidden
+        return forward(self._frozen, features)
 
     def learn(self, batch: Batch, daily_capacity: int | None) -> float:
         """One gradient step; returns the Huber loss before it."""

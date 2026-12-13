@@ -21,14 +21,14 @@ if str(ROOT) not in sys.path:
 
 from outbreak.config import DEFAULT_DATA, load_config
 from outbreak.data import load_cases, load_zone_provinces, rolling7
-from outbreak.dqn import DQNPolicy
+from outbreak.agent import TrainedAgent
 from outbreak.network import ResolvedEvent, prepare_world, with_levels
 from outbreak.policies import RULES, Policy, make_rule
 from outbreak.scenarios import Event, LinkSpec, Scenario, Spell
 from outbreak.simulate import Trace, simulate, trace_scores
 
 DEFAULT_PROVINCES = ["North Kivu", "Ituri", "South Kivu"]
-MODELS = ROOT / "models" / "capacity_4"
+MODELS = ROOT / "models"  # one folder of trained DQNs per daily capacity: capacity_<K>/
 
 # The four sync setups, in the words the sidebar uses
 SETUPS = {
@@ -117,21 +117,42 @@ def build_scenario(settings: dict, data_path: Path) -> Scenario:
     )
 
 
-def policy_choices() -> list[str]:
-    """No daily limit, each fixed rule, and every DQN trained for the default capacity."""
+def trained_capacities() -> list[int]:
+    """The daily capacities that have trained DQNs in `models/`."""
+    return sorted(
+        int(folder.name.split("_")[1])
+        for folder in MODELS.glob("capacity_*")
+        if any(folder.glob("dqn_*.pt"))
+    )
+
+
+def agents_capacity(daily_capacity: int) -> int | None:
+    """The trained capacity closest to the one chosen (the smaller on a tie), if any."""
+    trained = trained_capacities()
+    if not trained:
+        return None
+    return min(trained, key=lambda k: (abs(k - daily_capacity), k))
+
+
+def policy_choices(daily_capacity: int = 4) -> list[str]:
+    """No daily limit, each fixed rule, and the DQNs trained closest to this capacity."""
     choices = [NO_LIMIT] + [f"Rule: {name}" for name in RULES]
-    choices += [f"DQN: {path.stem}" for path in sorted(MODELS.glob("dqn_*.pt"))]
+    trained = agents_capacity(daily_capacity)
+    if trained is not None:
+        folder = MODELS / f"capacity_{trained}"
+        choices += [f"DQN: {path.stem}" for path in sorted(folder.glob("dqn_*.pt"))]
     return choices
 
 
-def make_policy(choice: str, seed: int) -> Policy | None:
+def make_policy(choice: str, seed: int, daily_capacity: int = 4) -> Policy | None:
     """Build the policy object for one of those options."""
     if choice == NO_LIMIT:
         return None
     kind, name = choice.split(": ", 1)
     if kind == "Rule":
         return make_rule(name, seed)
-    return DQNPolicy.load(MODELS / f"{name}.pt")
+    folder = MODELS / f"capacity_{agents_capacity(daily_capacity)}"
+    return TrainedAgent.load(folder / f"{name}.pt")
 
 
 @dataclass
@@ -156,7 +177,7 @@ def run(
     world = prepare_world(scenario, setup, seed)
     if connectivity is not None and setup != "ideal":
         world = replace(world, schedule=with_levels(world.schedule, connectivity))
-    policy = make_policy(settings["policy"], seed)
+    policy = make_policy(settings["policy"], seed, int(settings["daily_capacity"]))
     daily_capacity = int(settings["daily_capacity"]) if policy is not None else None
     trace = simulate(
         world, setup, list(FORECASTERS), load_config().forecast, policy, daily_capacity

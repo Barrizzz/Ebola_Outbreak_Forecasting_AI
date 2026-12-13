@@ -1,4 +1,4 @@
-"""Interactive dashboard: run with `streamlit run app/main.py` from the repo root."""
+"""Interactive dashboard: run with ````````streamlit run app/main.py```````` from the repo root."""
 
 from __future__ import annotations
 
@@ -179,19 +179,26 @@ connectivity_file = st.sidebar.file_uploader(
 download_box = st.sidebar.container()
 
 st.sidebar.header("6  Who decides which zones sync?")
-policy = st.sidebar.selectbox(
-    "Sync policy",
-    runner.policy_choices(),
-    index=0,
-    help="With a daily capacity the office can fully process only a few zones' reports a day. A fixed rule or the trained DQN picks which ones, and by internet or SMS.",
-)
 daily_capacity = st.sidebar.slider(
-    "Daily capacity: zones synced per day",
+    "Daily capacity (K): zones synced per day",
     1,
     len(zone_hubs),
     min(4, len(zone_hubs)),
-    disabled=policy == runner.NO_LIMIT,
+    help="How many zones' reports the office can fully process each day. The fixed rules and the DQN work within it; the no-limit option ignores it. The paper uses K = 4.",
 )
+policy = st.sidebar.selectbox(
+    "Sync policy",
+    runner.policy_choices(daily_capacity),
+    index=0,
+    help="With a daily capacity the office can fully process only a few zones' reports a day. A fixed rule or the trained DQN picks which ones, and by internet or SMS.",
+)
+trained = runner.agents_capacity(daily_capacity)
+if policy == runner.NO_LIMIT:
+    st.sidebar.caption("No daily limit: every zone syncs when it can, so K has no effect.")
+elif policy.startswith("DQN: ") and trained != daily_capacity:
+    st.sidebar.caption(
+        f"No DQN was trained for K = {daily_capacity}. This run uses the agent trained for K = {trained}, the closest of {runner.trained_capacities()}."
+    )
 forecaster = st.sidebar.radio(
     "Forecaster shown", list(runner.FORECASTERS), format_func=runner.FORECASTERS.get
 )
@@ -340,7 +347,8 @@ with compare_tab:
         f"Compare every sync policy ({runner.SETUPS[setup]}, capacity {daily_capacity}/day)"
     ):
         variants = [
-            (name, {**settings, "policy": name}) for name in runner.policy_choices()
+            (name, {**settings, "policy": name})
+            for name in runner.policy_choices(daily_capacity)
         ]
         st.session_state["compare"] = (
             f"Sync policies, {runner.SETUPS[setup]}, capacity {daily_capacity}/day",

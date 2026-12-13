@@ -135,8 +135,19 @@ def test_a_zones_history_lines_the_forecast_up_with_its_target(outbreak_csv):
 def test_rules_and_trained_models_are_offered():
     choices = runner.policy_choices()
     assert choices[0] == runner.NO_LIMIT and "Rule: max_age" in choices
-    if any(runner.MODELS.glob("dqn_*.pt")):
+    if runner.trained_capacities():
         assert any(choice.startswith("DQN: ") for choice in choices)
+
+
+def test_the_dqn_follows_the_daily_capacity(monkeypatch, tmp_path):
+    for capacity in [2, 8]:
+        (tmp_path / f"capacity_{capacity}").mkdir()
+        (tmp_path / f"capacity_{capacity}" / "dqn_A_run0.pt").touch()
+    (tmp_path / "capacity_4").mkdir()  # no agents in it
+    monkeypatch.setattr(runner, "MODELS", tmp_path)
+    assert runner.trained_capacities() == [2, 8]
+    assert [runner.agents_capacity(k) for k in [1, 2, 5, 6, 29]] == [2, 2, 2, 8, 8]
+    assert "DQN: dqn_A_run0" in runner.policy_choices(6)
 
 
 def test_a_policy_runs_under_the_daily_capacity(outbreak_csv):
@@ -168,6 +179,11 @@ def test_the_app_opens_and_reacts_to_the_sidebar():
     app.run()
     assert not app.exception
     assert "capacity 4/day" in app.subheader[0].value
+    capacity = next(s for s in app.sidebar.slider if s.label.startswith("Daily capacity"))
+    capacity.set_value(8)
+    app.run()
+    assert not app.exception
+    assert "capacity 8/day" in app.subheader[0].value
 
 
 @pytest.mark.slow
