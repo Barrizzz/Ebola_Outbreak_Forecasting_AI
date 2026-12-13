@@ -92,7 +92,7 @@ def _options(parser: argparse.ArgumentParser) -> None:
 
 
 def find_models(folder: Path) -> list[Path]:
-    models = sorted(folder.glob("dqn_*.npz"))
+    models = sorted(folder.glob("dqn_*.pt"))
     if not models:
         log.warning(
             "No DQN models in %s; run scripts.train_dqn first. Evaluating the fixed rules only.",

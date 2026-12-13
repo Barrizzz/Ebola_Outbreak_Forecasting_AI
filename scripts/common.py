@@ -10,6 +10,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import pandas as pd
+import torch
 
 from outbreak.config import DEFAULT_CONFIG, ExperimentConfig, load_config
 from outbreak.metrics import mean_with_ci, paired_differences
@@ -46,7 +47,11 @@ def run_jobs(run: Callable, jobs: list[tuple], workers: int) -> list:
     log.info("Running %d jobs", len(jobs))
     if workers == 1 or len(jobs) == 1:
         return [run(*job) for job in jobs]
-    with ProcessPoolExecutor(max_workers=min(workers, len(jobs))) as pool:
+    with ProcessPoolExecutor(
+        max_workers=min(workers, len(jobs)),
+        initializer=torch.set_num_threads,  # one thread each, as every core has a worker
+        initargs=(1,),
+    ) as pool:
         return list(pool.map(run, *zip(*jobs)))
 
 

@@ -40,7 +40,7 @@ def _options(parser: argparse.ArgumentParser) -> None:
 
 def train_and_save(run: TrainingRun, models: Path) -> pd.DataFrame:
     agent, log = train_dqn(run)
-    agent.save(models / f"dqn_{run.reward}_run{run.seed}.npz")
+    agent.save(models / f"dqn_{run.reward}_run{run.seed}.pt")
     return log
 
 

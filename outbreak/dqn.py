@@ -1,12 +1,14 @@
-"""The learned sync policy: a double DQN in numpy, with one network shared by all zones."""
+"""The learned sync policy: a double DQN in PyTorch, with one network shared by all zones."""
 
 from __future__ import annotations
 
-from itertools import pairwise
+import copy
 from pathlib import Path
 from typing import NamedTuple
 
 import numpy as np
+import torch
+from torch import nn
 
 from outbreak.network import Level
 from outbreak.policies import assign_slots
@@ -68,132 +70,92 @@ def select_actions(
     return assign_slots(gain, channels, np.isfinite(gain), daily_capacity)
 
 
-class Network:
-    """Fully connected ReLU network with a linear output."""
-
-    def __init__(self, sizes: list[int], rng: np.random.Generator) -> None:
-        self.weights = [
-            rng.normal(0.0, np.sqrt(2.0 / fan_in), (fan_in, fan_out)).astype(np.float32)
-            for fan_in, fan_out in pairwise(sizes)
-        ]
-        self.biases = [np.zeros(fan_out, dtype=np.float32) for fan_out in sizes[1:]]
-
-    @property
-    def params(self) -> list[np.ndarray]:
-        return [*self.weights, *self.biases]
-
-    def forward(self, x: np.ndarray) -> tuple[np.ndarray, list[np.ndarray]]:
-        """The output, and every layer's activations for `backward`."""
-        activations = [x]
-        for layer, (weight, bias) in enumerate(zip(self.weights, self.biases)):
-            x = x @ weight + bias
-            if layer < len(self.weights) - 1:
-                x = np.maximum(x, 0.0)
-            activations.append(x)
-        return x, activations
-
-    def backward(
-        self, activations: list[np.ndarray], grad: np.ndarray
-    ) -> list[np.ndarray]:
-        """Gradients in the order of `params`, from the gradient at the output."""
-        weight_grads, bias_grads = [], []
-        for layer in reversed(range(len(self.weights))):
-            weight_grads.append(activations[layer].T @ grad)
-            bias_grads.append(grad.sum(axis=0))
-            if layer > 0:
-                grad = (grad @ self.weights[layer].T) * (activations[layer] > 0)
-        return [*reversed(weight_grads), *reversed(bias_grads)]
-
-    def move_towards(self, other: Network, rate: float) -> None:
-        for mine, theirs in zip(self.params, other.params):
-            mine *= 1.0 - rate
-            mine += rate * theirs
+def build_network(generator: torch.Generator) -> nn.Sequential:
+    """Fully connected ReLU network with a linear output, one value per action."""
+    first, second = HIDDEN_LAYERS
+    network = nn.Sequential(
+        nn.Linear(FEATURES, first),
+        nn.ReLU(),
+        nn.Linear(first, second),
+        nn.ReLU(),
+        nn.Linear(second, ACTIONS),
+    )
+    for layer in network:
+        if isinstance(layer, nn.Linear):
+            nn.init.kaiming_normal_(
+                layer.weight, nonlinearity="relu", generator=generator
+            )
+            nn.init.zeros_(layer.bias)
+    return network
 
 
 class DQNPolicy:
     def __init__(self, seed: int, lr: float = 5e-4, gamma: float = 0.9) -> None:
-        self.seed, self.lr, self.gamma = seed, lr, gamma
-        self._rng = np.random.default_rng(seed)
-        sizes = [FEATURES, *HIDDEN_LAYERS, ACTIONS]
-        self.online = Network(sizes, self._rng)
-        self.target = Network(sizes, self._rng)
-        self.target.move_towards(self.online, rate=1.0)
+        self.seed, self.gamma = seed, gamma
+        self._rng = np.random.default_rng(seed)  # exploration
+        self.online = build_network(torch.Generator().manual_seed(seed))
+        self.target = copy.deepcopy(self.online)
+        self.optimizer = torch.optim.Adam(self.online.parameters(), lr=lr)
         self.epsilon = 0.0  # chance of a random day; above 0 only while training
-        self._moments = [
-            (np.zeros_like(p), np.zeros_like(p)) for p in self.online.params
-        ]
-        self._steps = 0
 
     def act(self, observation: Observation) -> np.ndarray:
         if self.epsilon > 0 and self._rng.random() < self.epsilon:
             q = self._rng.random((observation.age.size, ACTIONS))
         else:
-            q = self.online.forward(zone_features(observation))[0]
+            with torch.no_grad():
+                q = self.online(torch.from_numpy(zone_features(observation))).numpy()
         return select_actions(q, observation.feasible, observation.daily_capacity)
 
     def learn(self, batch: Batch, daily_capacity: int | None) -> float:
         """One gradient step; returns the Huber loss before it."""
-        days, zones, features = batch.states.shape
-        q, activations = self.online.forward(batch.states.reshape(-1, features))
-        taken = (np.arange(q.shape[0]), batch.actions.reshape(-1))
+        target = self._learning_target(batch, daily_capacity)
+        actions = torch.from_numpy(batch.actions).long().unsqueeze(-1)
+        q = self.online(torch.from_numpy(batch.states)).gather(-1, actions).squeeze(-1)
+        loss = nn.functional.huber_loss(q, target)
+        self.optimizer.zero_grad()
+        loss.backward()
+        self.optimizer.step()
+        self._update_target()
+        return loss.item()
 
-        next_states = batch.next_states.reshape(-1, features)
-        next_online = self.online.forward(next_states)[0].reshape(days, zones, ACTIONS)
-        next_target = self.target.forward(next_states)[0].reshape(days, zones, ACTIONS)
+    @torch.no_grad()
+    def _learning_target(
+        self, batch: Batch, daily_capacity: int | None
+    ) -> torch.Tensor:
+        """Double DQN: the online network picks the next actions, the target one values them."""
+        next_states = torch.from_numpy(batch.next_states)
+        next_q = self.online(next_states).numpy()
         next_actions = np.stack(
             [
-                select_actions(
-                    next_online[day], batch.next_feasible[day], daily_capacity
-                )
-                for day in range(days)
+                select_actions(q, feasible, daily_capacity)
+                for q, feasible in zip(next_q, batch.next_feasible)
             ]
         )
-        next_value = np.take_along_axis(next_target, next_actions[..., None], axis=2)[
-            ..., 0
-        ]
-        target = batch.rewards + self.gamma * (1.0 - batch.done[:, None]) * next_value
+        chosen = torch.from_numpy(next_actions).long().unsqueeze(-1)
+        next_value = self.target(next_states).gather(-1, chosen).squeeze(-1)
+        not_done = 1.0 - torch.from_numpy(batch.done).unsqueeze(-1)
+        return torch.from_numpy(batch.rewards) + self.gamma * not_done * next_value
 
-        error = q[taken] - target.reshape(-1)
-        loss = np.mean(
-            np.where(np.abs(error) <= 1.0, 0.5 * error**2, np.abs(error) - 0.5)
-        )
-        grad = np.zeros_like(q)
-        grad[taken] = np.clip(error, -1.0, 1.0) / error.size
-        self._adam_step(self.online.backward(activations, grad.astype(np.float32)))
-        self.target.move_towards(self.online, TARGET_UPDATE_RATE)
-        return float(loss)
-
-    def _adam_step(
-        self,
-        grads: list[np.ndarray],
-        beta1: float = 0.9,
-        beta2: float = 0.999,
-        eps: float = 1e-8,
-    ) -> None:
-        self._steps += 1
-        correction1, correction2 = 1 - beta1**self._steps, 1 - beta2**self._steps
-        for param, grad, (m, v) in zip(self.online.params, grads, self._moments):
-            m *= beta1
-            m += (1 - beta1) * grad
-            v *= beta2
-            v += (1 - beta2) * grad**2
-            param -= (
-                self.lr * (m / correction1) / (np.sqrt(v / correction2) + eps)
-            ).astype(param.dtype)
+    @torch.no_grad()
+    def _update_target(self) -> None:
+        for slow, fast in zip(self.target.parameters(), self.online.parameters()):
+            slow.lerp_(fast, TARGET_UPDATE_RATE)
 
     def save(self, path: Path) -> None:
-        arrays = {
-            f"w{index}": weight for index, weight in enumerate(self.online.weights)
-        }
-        arrays |= {f"b{index}": bias for index, bias in enumerate(self.online.biases)}
-        np.savez(path, seed=self.seed, gamma=self.gamma, **arrays)
+        torch.save(
+            {
+                "seed": self.seed,
+                "gamma": self.gamma,
+                "network": self.online.state_dict(),
+            },
+            path,
+        )
 
     @classmethod
     def load(cls, path: Path) -> DQNPolicy:
-        with np.load(path) as stored:
-            policy = cls(seed=int(stored["seed"]), gamma=float(stored["gamma"]))
-            for index in range(len(policy.online.weights)):
-                policy.online.weights[index] = stored[f"w{index}"].astype(np.float32)
-                policy.online.biases[index] = stored[f"b{index}"].astype(np.float32)
-        policy.target.move_towards(policy.online, rate=1.0)
+        """A trained policy for acting; the optimiser's state is not stored."""
+        stored = torch.load(path, weights_only=True)
+        policy = cls(seed=stored["seed"], gamma=stored["gamma"])
+        policy.online.load_state_dict(stored["network"])
+        policy.target.load_state_dict(stored["network"])
         return policy

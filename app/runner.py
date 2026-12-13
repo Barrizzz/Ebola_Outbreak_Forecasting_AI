@@ -120,7 +120,7 @@ def build_scenario(settings: dict, data_path: Path) -> Scenario:
 def policy_choices() -> list[str]:
     """No daily limit, each fixed rule, and every DQN trained for the default capacity."""
     choices = [NO_LIMIT] + [f"Rule: {name}" for name in RULES]
-    choices += [f"DQN: {path.stem}" for path in sorted(MODELS.glob("dqn_*.npz"))]
+    choices += [f"DQN: {path.stem}" for path in sorted(MODELS.glob("dqn_*.pt"))]
     return choices
 
 
@@ -131,7 +131,7 @@ def make_policy(choice: str, seed: int) -> Policy | None:
     kind, name = choice.split(": ", 1)
     if kind == "Rule":
         return make_rule(name, seed)
-    return DQNPolicy.load(MODELS / f"{name}.npz")
+    return DQNPolicy.load(MODELS / f"{name}.pt")
 
 
 @dataclass
