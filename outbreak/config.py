@@ -50,11 +50,17 @@ class DqnConfig:
 
 @dataclass(frozen=True)
 class ExperimentConfig:
-    scenarios: tuple[Path, ...]
-    policy_scenario: Path
+    rq1_scenarios: tuple[Path, ...]
+    rq2_scenarios: tuple[Path, ...]
+    rq3_scenarios: tuple[tuple[Path, tuple[str, ...]], ...]  # each with its setups
+    train_scenario: Path  # the DQN is trained on this one only
     setups: tuple[str, ...]
     test_seeds: tuple[int, ...]
-    daily_capacity: int  # zone reports the office can fully process per day
+    daily_capacity: int  # zone reports the office can fully process per day (main case)
+    capacities: tuple[int, ...]  # every capacity the DQN is trained and tested at
+    sweep_setups: tuple[
+        str, ...
+    ]  # setups tested at the capacities other than the main one
     forecast: ForecastConfig
     dqn: DqnConfig
 
@@ -63,12 +69,23 @@ def load_config(path: Path = DEFAULT_CONFIG) -> ExperimentConfig:
     """Read an experiment file; scenario paths in it are relative to the repo root."""
     raw = json.loads(Path(path).read_text(encoding="utf-8"))
     dqn = raw["dqn"]
+
+    def paths(key: str) -> tuple[Path, ...]:
+        return tuple(ROOT / scenario for scenario in raw[key])
+
     return ExperimentConfig(
-        scenarios=tuple(ROOT / scenario for scenario in raw["scenarios"]),
-        policy_scenario=ROOT / raw["policy_scenario"],
+        rq1_scenarios=paths("rq1_scenarios"),
+        rq2_scenarios=paths("rq2_scenarios"),
+        rq3_scenarios=tuple(
+            (ROOT / scenario, tuple(setups))
+            for scenario, setups in raw["rq3_scenarios"].items()
+        ),
+        train_scenario=ROOT / raw["train_scenario"],
         setups=tuple(raw["setups"]),
         test_seeds=tuple(raw["test_seeds"]),
         daily_capacity=raw["daily_capacity"],
+        capacities=tuple(raw["capacities"]),
+        sweep_setups=tuple(raw["sweep_setups"]),
         forecast=ForecastConfig(**raw["forecast"]),
         dqn=DqnConfig(**{**dqn, "train_seeds": tuple(dqn["train_seeds"])}),
     )

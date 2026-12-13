@@ -1,13 +1,26 @@
 {
-  "scenarios": [
+  "rq1_scenarios": [
     "config/scenarios/baseline.json",
+    "config/scenarios/ituri_phone_only.json",
     "config/scenarios/beni_region_dead.json",
-    "config/scenarios/ituri_phone_only.json"
+    "config/scenarios/baseline_sms_loss.json",
+    "config/scenarios/ituri_phone_only_sms_loss.json"
   ],
-  "policy_scenario": "config/scenarios/baseline.json",
+  "rq2_scenarios": [
+    "config/scenarios/baseline.json",
+    "config/scenarios/ituri_phone_only.json",
+    "config/scenarios/beni_region_dead.json"
+  ],
+  "rq3_scenarios": {
+    "config/scenarios/baseline.json": ["direct", "relay", "sms", "relay_sms"],
+    "config/scenarios/baseline_sms_daily.json": ["sms"]
+  },
+  "sweep_setups": ["direct", "relay", "sms"],
+  "train_scenario": "config/scenarios/baseline.json",
   "setups": ["direct", "sms", "relay", "relay_sms"],
   "test_seeds": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
   "daily_capacity": 4,
+  "capacities": [2, 4, 8, 15, 29],
   "forecast": {
     "horizon_weeks": 4,
     "refit_every_days": 7,

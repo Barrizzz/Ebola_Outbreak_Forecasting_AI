@@ -10,6 +10,7 @@ version lets nu, phi1 and phi2 vary with a = log(1 + data age in days).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -118,14 +119,22 @@ def _fit_alpha(y: np.ndarray, mu: np.ndarray) -> float:
 
 
 class ARForecaster:
-    """One method fitted to every week ahead.
+    """One method fitted to each week ahead in `weeks` (default: every week up to the horizon).
 
-    Until a fit succeeds it predicts that the last week it uses repeats.
+    Until a fit succeeds it predicts that the last week it uses repeats. Weeks left
+    out are never fitted and predict NaN; each week's fit is independent of the others.
     """
 
-    def __init__(self, method: Method, config: ForecastConfig) -> None:
+    def __init__(
+        self, method: Method, config: ForecastConfig, weeks: Sequence[int] | None = None
+    ) -> None:
         self.method = method
         self.config = config
+        self.weeks = list(
+            range(1, config.horizon_weeks + 1) if weeks is None else weeks
+        )
+        if not set(self.weeks) <= set(range(1, config.horizon_weeks + 1)):
+            raise ValueError("every week to fit must be within the forecast horizon")
         self.fits: dict[int, NegBinFit | None] = {}
         self.completeness: tuple[np.ndarray, np.ndarray] | None = None
 
@@ -147,7 +156,7 @@ class ARForecaster:
         complete_until = np.minimum(complete_until, day + 1)
         totals = rolling7(current[: day + 1])
         origins = np.arange(max(day - self.config.train_days, 0), day + 1)
-        for week in range(1, self.config.horizon_weeks + 1):
+        for week in self.weeks:
             target_days = origins + 7 * week
             # Train only on weeks whose every day has arrived
             rows, zones = np.nonzero(target_days[:, None] < complete_until[None, :])
@@ -182,8 +191,8 @@ class ARForecaster:
             weeks[:, 1] /= self.completeness[1]
         design = self._design(weeks, today_age)
         shape = (today.shape[0], self.config.horizon_weeks)
-        mean, alpha = np.empty(shape), np.zeros(shape)
-        for week in range(1, self.config.horizon_weeks + 1):
+        mean, alpha = np.full(shape, np.nan), np.zeros(shape)
+        for week in self.weeks:
             fit = self.fits.get(week)
             if fit is None:
                 mean[:, week - 1] = weeks[:, self.method.lag_weeks]

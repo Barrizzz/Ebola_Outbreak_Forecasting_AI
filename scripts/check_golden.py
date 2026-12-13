@@ -18,13 +18,12 @@ TOLERANCE = 1e-9
 KEYS = (
     "scenario",
     "setup",
+    "daily_capacity",
     "subset",
-    "event",
     "policy",
     "method",
     "vs",
     "metric",
-    "week",
     "seed",
     "zone",
 )

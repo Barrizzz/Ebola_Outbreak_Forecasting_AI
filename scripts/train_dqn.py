@@ -1,4 +1,7 @@
-"""RQ3, part 1: train the DQN sync policy with both rewards."""
+"""RQ3, training: the DQN sync policy with both rewards, three runs each, at every capacity.
+
+Checkpoints and the training log go to MODELS/capacity_K/.
+"""
 
 from __future__ import annotations
 
@@ -11,37 +14,39 @@ import pandas as pd
 
 from outbreak.env import TrainingRun, train_dqn
 from outbreak.scenarios import load_scenario
-from scripts.common import models_for, parse_args, run_jobs, write_tables
+from scripts.common import log, models_for, parse_args, run_jobs
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    args, config = parse_args("Train the DQN sync policy (RQ3).", "dqn", argv, _options)
-    scenario = load_scenario(config.policy_scenario)
-    daily_capacity = args.daily_capacity or config.daily_capacity
-    models = models_for(args.models, daily_capacity)
+    args, config = parse_args(__doc__, None, argv, _options)
+    scenario = load_scenario(config.train_scenario)
+    capacities = args.capacities or list(config.capacities)
     jobs = [
         (
-            TrainingRun(
-                scenario, config.setups, reward, daily_capacity, run, config.dqn
-            ),
-            models,
+            TrainingRun(scenario, config.setups, reward, capacity, run, config.dqn),
+            models_for(args.models, capacity),
         )
-        for reward, run in product("AB", range(config.dqn.runs))
+        for capacity, reward, run in product(capacities, "AB", range(config.dqn.runs))
     ]
-    models.mkdir(parents=True, exist_ok=True)
-    logs = run_jobs(train_and_save, jobs, args.workers)
-    write_tables({"training_log": pd.concat(logs, ignore_index=True)}, args.out)
+    logs = pd.concat(run_jobs(train_and_save, jobs, args.workers), ignore_index=True)
+    for capacity, part in logs.groupby("daily_capacity"):
+        path = models_for(args.models, capacity) / "training_log.csv"
+        part.to_csv(path, index=False)
+        log.info("Saved %s", path)
 
 
 def _options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--daily-capacity", type=int, help="default: the config's")
+    parser.add_argument(
+        "--capacities", type=int, nargs="+", help="default: the config's capacities"
+    )
     parser.add_argument("--models", type=Path, default=Path("models"))
 
 
-def train_and_save(run: TrainingRun, models: Path) -> pd.DataFrame:
-    agent, log = train_dqn(run)
-    agent.save(models / f"dqn_{run.reward}_run{run.seed}.pt")
-    return log
+def train_and_save(run: TrainingRun, folder: Path) -> pd.DataFrame:
+    agent, training_log = train_dqn(run)
+    folder.mkdir(parents=True, exist_ok=True)
+    agent.save(folder / f"dqn_{run.reward}_run{run.seed}.pt")
+    return training_log
 
 
 if __name__ == "__main__":

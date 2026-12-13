@@ -97,17 +97,35 @@ class DQNPolicy:
         self.target = copy.deepcopy(self.online)
         self.optimizer = torch.optim.Adam(self.online.parameters(), lr=lr)
         self.epsilon = 0.0  # chance of a random day; above 0 only while training
+        self._frozen: list[tuple[np.ndarray, np.ndarray]] | None = None  # set by load
 
     def act(self, observation: Observation) -> np.ndarray:
         if self.epsilon > 0 and self._rng.random() < self.epsilon:
             q = self._rng.random((observation.age.size, ACTIONS))
         else:
-            with torch.no_grad():
-                q = self.online(torch.from_numpy(zone_features(observation))).numpy()
+            q = self.q_values(zone_features(observation))
         return select_actions(q, observation.feasible, observation.daily_capacity)
+
+    def q_values(self, features: np.ndarray) -> np.ndarray:
+        """Each zone's value of skip, internet and SMS.
+
+        A loaded policy computes them in NumPy float32, the arithmetic the stored
+        agents were tested with in the paper; PyTorch rounds marginally differently,
+        which can flip zones whose values are nearly tied. It is also faster.
+        """
+        if self._frozen is None:
+            with torch.no_grad():
+                return self.online(torch.from_numpy(features)).numpy()
+        hidden = features
+        for layer, (weight, bias) in enumerate(self._frozen, start=1):
+            hidden = hidden @ weight + bias
+            if layer < len(self._frozen):
+                hidden = np.maximum(hidden, 0.0)
+        return hidden
 
     def learn(self, batch: Batch, daily_capacity: int | None) -> float:
         """One gradient step; returns the Huber loss before it."""
+        self._frozen = None  # the weights change, so act through the network again
         target = self._learning_target(batch, daily_capacity)
         actions = torch.from_numpy(batch.actions).long().unsqueeze(-1)
         q = self.online(torch.from_numpy(batch.states)).gather(-1, actions).squeeze(-1)
@@ -158,4 +176,9 @@ class DQNPolicy:
         policy = cls(seed=stored["seed"], gamma=stored["gamma"])
         policy.online.load_state_dict(stored["network"])
         policy.target.load_state_dict(stored["network"])
+        policy._frozen = [
+            (layer.weight.detach().numpy().T.copy(), layer.bias.detach().numpy().copy())
+            for layer in policy.online
+            if isinstance(layer, nn.Linear)
+        ]
         return policy

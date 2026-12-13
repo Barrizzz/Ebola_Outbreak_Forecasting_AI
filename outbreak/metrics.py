@@ -15,6 +15,7 @@ RISE_FACTOR = 2.0
 RISE_GAP_DAYS = 28
 DETECTION_LIMIT_DAYS = 28  # a rise the office has not seen by then is missed
 TARGET_DETECTION_DAYS = 7  # the detection target of 7-1-7
+MOVING_CASES = 3  # a zone is moving when its 7-day count changed this much in a week
 WIS_ALPHAS = (
     0.02,
     0.05,

@@ -1,54 +1,75 @@
-# Keeping outbreak data fresh when the network fails
+# Staleness-Aware Outbreak Forecasting
 
-A simulation of how case reports travel from 29 health zones to a central office,
-replayed on the 2018–2020 Ebola outbreak in the Democratic Republic of the Congo.
-Random outages, a conflict blackout and a server failure cut the network, and the
-code measures what the office loses: data age, forecast error and rises seen late.
+Code for *Staleness-Aware Outbreak Forecasting: Comparing Synchronization Designs and
+Implementing a Deep Q-Network Sync Scheduler*. It replays the 2018–2020 Ebola outbreak in
+the Democratic Republic of the Congo over 29 health zones under seeded outages, and
+measures what the central office loses: data age, forecast error, and rises seen late.
 
-- **RQ1** compares four ways to send data: direct or through a hub, with or without SMS.
+- **RQ1** compares four ways to send data: star or tree, with or without SMS.
 - **RQ2** tests a forecaster that knows how old each zone's data is.
-- **RQ3** compares a DQN with fixed rules when only a few zones can sync per day.
+- **RQ3** compares a DQN with fixed rules when the office can process only K zones a day.
 
 ## Install
 
     uv venv --python 3.12
     uv pip install -r requirements.txt
 
-## Run
-
-To see the whole study in one place, open `notebooks/pipeline.ipynb`. It runs the same code
-as the scripts and reads their tables. `notebooks/preprocess.ipynb` shows how the raw file
-becomes daily counts.
+## Reproduce the paper
 
 From the repo root, with the environment active:
 
-| Experiment | Command | Output |
-|---|---|---|
-| RQ1 | `python -m scripts.run_rq1` | `results/rq1/` |
-| RQ2 | `python -m scripts.run_rq2` | `results/rq2/` |
-| RQ3 training | `python -m scripts.train_dqn` | `models/`, `results/dqn/` |
-| RQ3 | `python -m scripts.run_rq3` | `results/rq3/` |
-| RQ3 at several capacities | `python -m scripts.run_capacity_sweep` | `results/capacity_sweep/` |
-| RQ1 with 30% of texts lost | `python -m scripts.run_rq1 --config config/sms_loss.json --out results/sms_loss` | `results/sms_loss/` |
-| RQ3 with one count per day in each text | `python -m scripts.run_rq3 --config config/sms_daily.json --out results/sms_daily` | `results/sms_daily/` |
-| RQ3 with daily counts, at several capacities | `python -m scripts.run_capacity_sweep --config config/sms_daily.json --out results/sms_daily_sweep` | `results/sms_daily_sweep/` |
-| Which zones each policy keeps fresh | `python -m scripts.explain_policies` | `results/rq3_focus/` |
-| Figures | `python -m scripts.make_figures` | `results/figures/` |
-| Dashboard | `streamlit run app/main.py` | browser |
+    python -m scripts.run_rq1       # Table II, and the lost-texts variant
+    python -m scripts.run_rq2       # Table III
+    python -m scripts.run_rq3       # Table IV, Fig. 2 and 3: every capacity, both text formats
+    python -m scripts.make_paper    # draws the figures and writes the tables
 
-Each experiment takes `--seeds 0 1 2`, `--out FOLDER`, `--workers N` and `--config FILE`.
-RQ3 uses the trained checkpoints in `models/`, so training is optional. The office's daily
-capacity is `daily_capacity` in the config; `--daily-capacity 8` trains and tests at another.
+Every script takes `--seeds`, `--workers` and `--config`; the experiment scripts also take
+`--out`. Everything else lives in `config/experiments.json`, including which setups RQ3
+tests at K = 4 (`rq3_scenarios`) and at the other capacities (`sweep_setups`). Only what
+the paper reports is run, and only the one-week-ahead forecasts it scores are fitted.
+Lower `--workers` if memory runs short.
+
+RQ3 uses the trained agents in `models/capacity_K/` (two rewards, three runs each). These
+are the agents behind the paper's numbers. `python -m scripts.train_dqn` trains new ones at
+every capacity (or `--capacities 4`), and writes them and their training log there. New
+training does not reproduce the stored agents exactly, so keep a copy first.
+
+To check that the code still gives the stored numbers, run the three experiments and then
+`python -m scripts.check_golden`; `pytest` runs the tests.
+
+## Results
+
+| File | In the paper |
+|---|---|
+| `results/paper_tables.md` | Tables II, III and IV, and the comparisons the text quotes |
+| `results/fig2_moving_zone_age.png` | Fig. 2 |
+| `results/fig3_detection_delay.png` | Fig. 3 |
+| `results/rq1/`, `rq2/`, `rq3/` | the numbers behind them |
+
+Each experiment folder holds the same tables:
+
+| Table | One row per |
+|---|---|
+| `runs.csv` | run: scenario, setup (and method or policy), seed. The source of the others |
+| `summary.csv` | option, as the mean over seeds with its 95% interval (`_ci95`) |
+| `paired.csv` | option and metric, minus the reference in `vs` on the same seeds; `beyond_noise` means the 95% interval excludes zero |
+| `zones.csv` (RQ1, RQ3) | health zone, as the mean over seeds; RQ3 at K = 4, for each training run and their average |
+
+Names in the tables: setups `direct` (star), `relay` (tree), `sms` (star+SMS) and
+`relay_sms` (tree+SMS). In RQ3, scenario `baseline` sends one total per text and
+`baseline_sms_daily` one count per day.
 
 ## Where things are
 
 | Folder | Contents |
 |---|---|
-| `config/` | `experiments.json` (seeds, horizons, DQN settings) and the outage scenarios |
-| `outbreak/` | `network` (outages), `sync` (moving data), `forecast`, `policies`, `dqn`, `env` (training), `simulate` (daily loop), `metrics` |
-| `notebooks/` | The study step by step, from the raw file to the answers |
-| `data/raw/` | Case counts per health zone, from the Humanitarian Data Exchange |
-| `tests/` | `pytest`; `tests/golden/` holds reference results for `python -m scripts.check_golden` |
+| `config/` | `experiments.json` (seeds, scenarios, capacities, DQN settings) and the outage scenarios; a variant scenario `extends` another and lists only what changes |
+| `outbreak/` | `data` (the case file), `network` (outages), `sync` (moving data), `forecast`, `policies`, `dqn`, `env` (training), `simulate` (the daily loop), `metrics` |
+| `scripts/` | the experiments above |
+| `notebooks/` | `preprocess.ipynb`: the raw file into daily counts (Section IV.A); `pipeline.ipynb`: the whole study, live and from `results/` |
+| `app/` | an interactive dashboard: `streamlit run app/main.py` |
+| `data/raw/` | case counts per health zone, from the Humanitarian Data Exchange |
+| `tests/` | `pytest`; `tests/golden/` holds the reference tables |
 
 ## Limits
 

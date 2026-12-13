@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -13,6 +13,7 @@ from outbreak.data import rolling7
 from outbreak.forecast import METHODS, ARForecaster
 from outbreak.metrics import (
     DETECTION_LIMIT_DAYS,
+    MOVING_CASES,
     detection_summary,
     false_decline_rate,
     mae,
@@ -22,7 +23,7 @@ from outbreak.metrics import (
 )
 from outbreak.network import World
 from outbreak.policies import Policy
-from outbreak.sync import SyncSimulator, week_total
+from outbreak.sync import SKIP, SMS, SyncSimulator, week_total
 
 VIEWS = ("all", "full")
 ZONE_DETECTION = (
@@ -54,6 +55,7 @@ class Trace:
     never: np.ndarray  # True while the office has never heard from the zone
     rises: pd.DataFrame  # zone, onset, detected_on, delay_days (NaN when missed)
     syncs: int
+    actions: np.ndarray | None = None  # SKIP, INTERNET or SMS chosen by a policy
 
     def targets(self) -> np.ndarray:
         """True cases in each week ahead of each day, NaN past the end of the data."""
@@ -71,17 +73,23 @@ def simulate(
     config: ForecastConfig,
     policy: Policy | None = None,
     daily_capacity: int | None = None,
+    weeks: Sequence[int] | None = None,
 ) -> Trace:
-    """Run the whole outbreak; without a policy every zone syncs whenever it can."""
+    """Run the whole outbreak; without a policy every zone syncs whenever it can.
+
+    `weeks` limits forecasting to those weeks ahead (default: all), which saves
+    time when only some are scored; the days scored stay the same.
+    """
     sim = SyncSimulator(world, setup, daily_capacity)
     shape = (sim.days, sim.n_zones)
     last_origin = sim.days - 7 * config.horizon_weeks - 1
-    forecasters = {name: ARForecaster(METHODS[name], config) for name in methods}
+    forecasters = {name: ARForecaster(METHODS[name], config, weeks) for name in methods}
 
     seen = {view: np.zeros((*shape, 3)) for view in VIEWS}
     age = {view: np.zeros(shape, dtype=int) for view in VIEWS}
     updated, never = np.zeros(shape, dtype=bool), np.zeros(shape, dtype=bool)
     held = np.zeros(shape)
+    actions = None if policy is None else np.zeros(shape, dtype=np.int8)
     mean = {
         name: np.full((*shape, config.horizon_weeks), np.nan) for name in forecasters
     }
@@ -96,7 +104,11 @@ def simulate(
     detected: dict[tuple[int, int], int] = {}
 
     for day in range(sim.days):
-        sim.step(policy.act(sim.observe()) if policy is not None else None)
+        if policy is None:
+            sim.step()
+        else:
+            actions[day] = chosen = policy.act(sim.observe())
+            sim.step(chosen)
         for view in VIEWS:
             counts = sim.counts(view)
             seen[view][day] = np.stack(
@@ -138,6 +150,7 @@ def simulate(
         never=never,
         rises=_rises_table(onsets, detected, sim.zones, world.truth.index),
         syncs=sim.syncs,
+        actions=actions,
     )
 
 
@@ -256,4 +269,27 @@ def trace_scores(trace: Trace, methods: Iterable[str]) -> dict[str, float]:
         scores |= {f"{metric}_{method}": value for metric, value in week1.items()}
         last = error_scores(forecasts[forecasts["week"] == last_week])
         scores[f"wis_week{last_week}_{method}"] = last["wis"]
+    return scores
+
+
+def focus_scores(trace: Trace) -> dict[str, float]:
+    """Where a policy keeps data fresh: data age in zones whose cases are moving or not.
+
+    A zone is moving on a day when its true 7-day count changed by at least
+    MOVING_CASES in a week. The sync shares are NaN when no policy chose.
+    """
+    weekly = rolling7(trace.truth)
+    week_before = np.vstack([np.zeros((7, weekly.shape[1])), weekly[:-7]])
+    moving = np.abs(weekly - week_before) >= MOVING_CASES
+    ages = trace.age["all"]
+    scores = {
+        "age_moving_zones": float(ages[moving].mean()),
+        "age_other_zones": float(ages[~moving].mean()),
+        "syncs_to_moving_zones": float("nan"),
+        "sms_share_of_syncs": float("nan"),
+    }
+    if trace.actions is not None:
+        synced = trace.actions != SKIP
+        scores["syncs_to_moving_zones"] = float(moving[synced].mean())
+        scores["sms_share_of_syncs"] = float((trace.actions[synced] == SMS).mean())
     return scores

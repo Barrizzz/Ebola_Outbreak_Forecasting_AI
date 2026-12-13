@@ -148,15 +148,20 @@ class Scenario:
 
 
 def load_scenario(path: Path) -> Scenario:
-    """Read a scenario file; config/scenarios/baseline.json shows every field."""
-    raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    """Read a scenario file; config/scenarios/baseline.json shows every field.
+
+    A file with "extends": "other.json" starts from that file (relative to its own
+    folder) and changes only what it lists; nested sections merge, lists replace.
+    """
+    path = Path(path)
+    raw = _read_scenario(path)
     connectivity = raw.get("connectivity", {})
     default = _link(connectivity.get("default", {}), Scenario.default_link)
     network = raw.get("network", {})
     delay = raw.get("reporting_delay", {})
     data = raw.get("data", {})
     return Scenario(
-        name=raw.get("name", Path(path).stem),
+        name=raw.get("name", path.stem),
         description=raw.get("description", ""),
         default_link=default,
         areas={
@@ -201,6 +206,26 @@ def load_scenario(path: Path) -> Scenario:
         data_path=Path(data["path"]) if "path" in data else DEFAULT_DATA,
         provinces=tuple(data.get("provinces", Scenario.provinces)),
     )
+
+
+def _read_scenario(path: Path) -> dict[str, Any]:
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    base = raw.pop("extends", None)
+    if base is None:
+        return raw
+    parent = _read_scenario(path.parent / base)
+    parent.pop("name", None)  # a variant is named by its own file, never its parent's
+    return _merge(parent, raw)
+
+
+def _merge(base: dict[str, Any], changes: Mapping[str, Any]) -> dict[str, Any]:
+    merged = dict(base)
+    for key, value in changes.items():
+        if isinstance(value, Mapping) and isinstance(merged.get(key), Mapping):
+            merged[key] = _merge(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
 
 
 def _link(value: str | Mapping[str, Any], default: LinkSpec) -> LinkSpec:
