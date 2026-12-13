@@ -45,6 +45,8 @@ To check that the code still gives the stored numbers, run the three experiments
 | `results/fig2_moving_zone_age.png` | Fig. 2 |
 | `results/fig3_detection_delay.png` | Fig. 3 |
 | `results/rq1/`, `rq2/`, `rq3/` | the numbers behind them |
+| `results/paper/` | the final report's Tables I to V, the data of Figs. 1 to 3, and every number Sections VI and VII quote (`in_text_numbers.csv`), written by `notebooks/paper_results.ipynb` |
+| `results/legacy/` | four result files from before the cleanup, for the report numbers the scripts no longer compute (see the notebook) |
 
 Each experiment folder holds the same tables:
 
@@ -66,7 +68,7 @@ Names in the tables: setups `direct` (star), `relay` (tree), `sms` (star+SMS) an
 | `config/` | `experiments.json` (seeds, scenarios, capacities, DQN settings) and the outage scenarios; a variant scenario `extends` another and lists only what changes |
 | `outbreak/` | `data` (the case file), `network` (outages), `sync` (moving data), `forecast`, `policies`, `dqn`, `env` (training), `simulate` (the daily loop), `metrics` |
 | `scripts/` | the experiments above |
-| `notebooks/` | `preprocess.ipynb`: the raw file into daily counts (Section IV.A); `pipeline.ipynb`: the whole study, live and from `results/` |
+| `notebooks/` | `preprocess.ipynb`: the raw file into daily counts (Section IV.A); `pipeline.ipynb`: the whole study, live and from `results/`; `paper_results.ipynb`: reads `results/` and writes the report's tables, figure data and quoted numbers to `results/paper/` |
 | `app/` | an interactive dashboard: `streamlit run app/main.py` |
 | `data/raw/` | case counts per health zone, from the Humanitarian Data Exchange |
 | `tests/` | `pytest`; `tests/golden/` holds the reference tables |
